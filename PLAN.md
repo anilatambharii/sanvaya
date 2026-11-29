@@ -1,0 +1,363 @@
+# Sanvaya v0.1 plan (M0)
+
+Status: **approved on 2026-11-29**, with every recommendation in section 1, the dependencies in
+section 9, the transport security rules in section 7 and the launch checklist in section 11.
+
+Keelgate was reviewed at `v0.3.2` (commit `fcec3a2`, 2026-11-29), which is the latest version on
+PyPI. The first pass used commit `cfd72f3`. Between the two, `src/`, `policies/` and the API contract
+did not change. The changes are image and deployment fixes (0.3.1) and a local demo runner for
+Keelgate Cloud (0.3.2, in `ee/` and `deploy/`). Sanvaya uses nothing from Keelgate's `ee/`. This
+review covered the README, `pyproject.toml`, the API and integration contracts, the security model's
+known gaps, and the loop, tool gateway, capability, policy, LLM and telemetry sources. Memory, evals
+and approvals were only searched, not reviewed in depth. Keelgate's tests were not run.
+
+## 1. Decisions needed before M1
+
+All recommendations below are approved.
+
+| # | Question | Recommendation |
+|---|---|---|
+| D1 | Keelgate's `ToolGateway` accepts only `paper` and `simulation` execution modes, for every tool, `READ` included. Sanvaya agent runs inherit this. | Accept it. State in the README that v0.1 agent runs are paper/simulation only. Do not label real side effects as paper. The mode is a label that trusted harness code declares; it does not sandbox a tool body, so Keelgate cannot detect a tool that changes a real system. Keelgate lists "no live execution path" under "Guarantees that outlive any version" (`docs/versioning.md`), where breaking one counts as a security bug and a version bump does not cover it. Real execution therefore needs a deliberate change to that guarantee, with its own design and security review. The model gateway is not affected, and tools that a client app runs itself after a chat completion do not pass through Keelgate. |
+| D2 | Does a plain chat or embeddings request get an Agent Passport, or only an agent run? | Both, marked `kind: request` or `kind: agent_run`. M5 requires Passports before agent runs exist (M6). |
+| D3 | A Passport asks for recorded inputs and tool outputs, which can contain PII or secrets. | The Passport holds redacted content plus a SHA-256 of each original. Redaction is pattern-based and will miss things. A config switch `passport.content: redacted \| hash_only` (default `redacted`). Exact replay uses the local Keelgate checkpoint store, which is **not** redacted; `SECURITY.md` says so. |
+| D4 | M2 asks for chat and embeddings on all four adapter types. As far as I know, Anthropic has no embeddings API (I will re-check its docs in M2). | The Anthropic adapter returns a clear "unsupported operation" error for embeddings, and M2 acceptance is read that way. |
+| D5 | How are agent runs exposed? Chat Completions has no fields for run state, approvals or resume. | A separate API under `/v1/agent-runs` (section 5). The path leaves out the product name, so a rename does not break clients. |
+| D6 | Postgres: Keelgate's durable stores for checkpoints, approvals and idempotency do not all have a native Postgres version. | In v0.1, Postgres covers Sanvaya's own tables (spend, cache, Passports, run index) and, through `PostgresAuditStore`, the audit chain. Agent state stays in SQLite, so agent runs need a single instance. |
+| D7 | Dependencies. | Approve the list in section 9, including the licence question about `psycopg`. |
+| D8 | How do milestones reach review? | **Settled:** one branch and one pull request per milestone. I never merge them. I never tag without asking. |
+| D9 | At which levels do budgets apply? | Key, team, route and agent, enforced by one instance. A team can stand for a workstream. Org-wide hierarchies and budgets shared across instances are not in v0.1. |
+| D10 | What does v0.1 claim about offline and packaging? | v0.1 is one Python process, installed as a package. It makes no network calls except to configured providers, the configured OTLP endpoint, the optional database and whatever operator tool code does. A test covers Sanvaya's own calls. A single binary and packaged air-gapped install are **planned** and not claimed. |
+
+## 2. Architecture
+
+One Python process: FastAPI app, thin `httpx` provider adapters, Keelgate as a library.
+
+```
+ OpenAI SDK / apps / IDEs               agent callers
+          |                                   |
+  /v1/chat/completions                 /v1/agent-runs
+  /v1/embeddings, /v1/models                  |
+          |                          harness: Keelgate Loop
+          v                          + ToolGateway (grant, policy, approval, audit)
+  auth (Sanvaya client key -> team)           |
+          |<------- model calls (LLMClient) --+
+  routing: alias -> targets
+  cache lookup (opt-in per route)
+  budget reserve
+  provider attempt(s): timeout, retry, fallback
+  budget settle, cache write
+          |
+  telemetry (one trace)  +  passport (one record)  +  store (SQLite | Postgres)
+```
+
+Principles:
+
+- **One model path.** Agent model calls go through the same routing, budget and telemetry code as
+  HTTP requests, using a Sanvaya class that implements Keelgate's `LLMClient` protocol.
+- **Observe Keelgate through its public seams.** Sanvaya wraps the objects it passes into `Loop`
+  (planner, context sources, tool caller, LLM client). It does not patch or import private modules.
+- **Callers get no authority.** An HTTP caller names a configured agent and a goal. Tools,
+  capabilities, policy pack, limits and policy context come from operator configuration and code.
+
+### Architecture spine: the ten agent engineering disciplines
+
+`docs/ARCHITECTURE.md` is organised by these ten. Where Sanvaya has code for one, the module is named
+after it. A discipline with no Sanvaya code gets no empty module. "Keelgate has it" does not mean
+Sanvaya v0.1 exposes it.
+
+| # | Discipline | Sanvaya modules | In v0.1 | Planned or missing |
+|---|---|---|---|---|
+| 1 | Harness engineering | `providers/`, `harness/` | One interface per model provider; the model is chosen by config | |
+| 2 | Loop engineering | `harness/loop.py` | Keelgate loop: token and dollar budgets, max iterations, timeout, checkpoints, verifier rejections | Confidence-threshold stop (K13) |
+| 3 | Context engineering | `harness/context.py` | `as_of`, context token budget, Keelgate compaction, dated sources, all recorded | |
+| 4 | Tool design | `harness/tools.py` | Typed registry, side-effect classes, schema-checked arguments | MCP gateway through Sanvaya (Keelgate has a provisional MCP adapter) |
+| 5 | Memory architecture | `harness/context.py` | An agent can supply memory through a context source; what it offers is recorded | Sanvaya-managed memory. Keelgate has four memory tiers; I have not verified its poisoning defences |
+| 6 | Orchestration patterns | `harness/loop.py` | One planner and an optional separate verifier | Specialists, A2A and durable workflows (Keelgate has provisional A2A and Temporal adapters) |
+| 7 | Guardrails and permissions | `harness/guardrails.py`, `telemetry/`, `passport/` | Scoped grants, policy as code, gates outside the model, PII redaction in traces and Passports | Redaction or content filtering of model traffic |
+| 8 | Evals for agents | none | Software tests only, which are not agent evals | Unit, trajectory, outcome, red-team and online evals through Sanvaya (Keelgate has an eval package) |
+| 9 | Human in the loop | `harness/approvals.py` | Keelgate approval queue, evidence bundle, CLI, resume; decisions recorded in the Passport | Overrides logged as eval labels (K14) |
+| 10 | Observability and tracing | `telemetry/`, `passport/` | One trace per run, pinned GenAI conventions, replay from recorded data | |
+
+The gateway, routing, budget and cache modules serve the model path under discipline 1.
+
+### Request rules
+
+- A cache hit makes no provider call and reserves no budget. It still produces a trace and a Passport.
+- Streaming can retry or fall back only **before** the first byte is sent to the client. After that,
+  an upstream failure ends the stream with an error.
+- Retries and fallbacks apply to timeouts, connection errors, 408, 429 and 5xx. Authentication
+  errors and other 4xx are returned at once. Every attempt is recorded.
+- OpenAI and OpenAI-compatible targets pass request fields through. Anthropic and Gemini support a
+  documented subset (v0.1: text, tool calling, common sampling fields, streaming). An unsupported
+  field or content type gets a 400. It is never silently dropped.
+- Only Chat Completions is OpenAI-compatible in v0.1. The OpenAI Responses API and the Anthropic
+  Messages API as an *inbound* protocol are **planned**. A client that requires either cannot use
+  Sanvaya v0.1.
+
+## 3. Modules and layout
+
+This follows Keelgate: `src/` layout, hatchling, `uv`, `mypy --strict`, `ruff`, Conventional Commits.
+
+| Path under `src/sanvaya/` | Responsibility |
+|---|---|
+| `config/` | `sanvaya.yaml` models (Pydantic, unknown keys refused), loader, secret references |
+| `gateway/` | App factory, authentication, OpenAI-shaped schemas and errors, SSE, request pipeline |
+| `providers/` | `base.py` (protocol, normalised types and errors), `openai.py`, `anthropic.py`, `gemini.py`, `openai_compatible.py` |
+| `routing/` | Alias resolution, attempt plan, timeouts, retries with backoff and jitter, fallback |
+| `budgets/` | Price table, token and cost accounting, reserve/settle, soft and hard limits |
+| `cache/` | Canonical request key, TTL, exact-match lookup |
+| `telemetry/` | Setup over Keelgate `instrument()`, span helpers, extra redaction patterns |
+| `passport/` | Models, builder, redaction, schema export |
+| `harness/` | Agent definitions, `LLMClient` bridge, recording wrappers, run service |
+| `store/` | `Store` protocol, SQLite and Postgres backends, SQL migrations and runner |
+| `cli/` | `sanvaya up`, `check`, `passport` (`argparse`, as Keelgate does) |
+
+At the repository root: `schemas/agent_passport.v0.json` and `schemas/sanvaya_config.v0.json`
+(generated from the models and checked for drift by a test), `examples/`, `tests/`, `docs/`
+(including `docs/adr/`), and `.github/workflows/`.
+
+## 4. Keelgate APIs to reuse
+
+Each symbol below was checked against `docs/api-contract.md`. `*` marks **provisional** symbols,
+which may change in a minor release. Pin: `keelgate[otlp]>=0.3.2,<0.4`.
+
+| Package | Symbols | Use in Sanvaya |
+|---|---|---|
+| `keelgate.loop` | `Loop`, `LoopResult`, `LoopState`, `StopConditions`, `StopReason`, `LLMPlanner`, `Planner`, `PlanRequest`, `Plan`, `Verifier`, `ContextSource`, `CheckpointStore`, `SqliteCheckpointStore`, `Recording*`, `replay*`, `find_run*` | Run and resume agents; replay a recorded run |
+| `keelgate.tools` | `tool`, `SideEffect`, `ToolRegistry`, `ToolGateway`, `CallContext`, `ToolOutcome`, `SqliteIdempotencyStore*` | The only way a tool executes. `ToolOutcome.policy` gives the engine and policy version for the Passport |
+| `keelgate.capabilities` | `GrantSigner`, `GrantVerifier`, `issue_grant`, `CapabilityGrant`, `SqliteBudgetLedger*`, `SqliteRevocationList*` | Issue a short-lived grant per run from config; record its claims, never its token |
+| `keelgate.policy` | `PolicyEngine`, `PolicyContext`, `PolicyDecision`, `RegoEngine`, `OpaHttpEngine`, `pack_path` | Operator-selected policy pack |
+| `keelgate.approvals` | `ApprovalQueue` and the `keelgate-approvals` CLI | Human approval, then resume |
+| `keelgate.audit` | `AuditLog`, `SqliteAuditStore`, `PostgresAuditStore*`, `EventType`, `verify_chain` | Loop and tool audit. Sanvaya also appends each Passport's hash, so a later edit is detectable within the limits of the chain |
+| `keelgate.context` | `ContextItem`, `ApproxTokenCounter`, `TokenCounter` | Dated sources; input estimate for budget reservation |
+| `keelgate.llm` | `LLMClient`, `LLMRequest`, `LLMResponse`, `LLMError`, `LLMRateLimitError`, `LLMAuthError`, `Message`, `ToolCall`, `ToolSchema`, `Usage`, `Role`, `FinishReason` | The bridge from the loop to Sanvaya routing |
+| `keelgate.telemetry` | `instrument`, `span`, `set_attributes`, `bind_run`, `Telemetry`, `use`, `run_span*`, `Redactor*`, `attributes*` | One tracing setup for gateway and loop. Sanvaya always turns redaction on (Keelgate's default is off) |
+| `keelgate.testing` | `FakeLLM`, `GovernedHarness*`, `build_governed_harness*` | Harness tests |
+
+### Deliberately not reused
+
+| Keelgate part | Reason |
+|---|---|
+| `keelgate.llm.providers` | `complete()` only: no streaming or embeddings. `LLMRequest` has no `tool_choice` or response format, and `Message.content` is text only. It also calls vendor SDKs, while Sanvaya's brief asks for thin adapters. |
+| `PricingTable` | It falls back to the **longest matching prefix**. If only `gpt-4o` were priced, `gpt-4o-mini` would silently get that price. Budgets need exact matches. |
+| `BudgetLedger` for money budgets | It is a per-grant float counter with reserve and release. It has no time windows, no settle-to-actual operation and no Postgres version. Sanvaya still uses it for Keelgate's per-grant tool cost. |
+| `InstrumentedLLM` | Its provider name is fixed per client, but one Sanvaya call can fall back across providers. Sanvaya emits one span per upstream attempt. |
+
+## 5. Keelgate integration
+
+An agent is defined in `sanvaya.yaml`: model alias, capabilities, a Python import path to a
+`ToolRegistry` factory, policy pack and query, stop conditions, grant lifetime and policy limits.
+Optionally it also names context-source factories (including memory-backed ones) and a verifier
+model alias. Loading an import path runs operator code, so the config file is part of the trusted
+base.
+
+| Endpoint | Behaviour |
+|---|---|
+| `POST /v1/agent-runs` | `{agent, goal, as_of?}`. Runs until the loop stops, then returns the state |
+| `GET /v1/agent-runs/{id}` | State and stop reason |
+| `POST /v1/agent-runs/{id}/resume` | Resume, for example after an approval |
+| `GET /v1/agent-runs/{id}/passport` | The Passport |
+
+All are scoped to the caller's team, which maps to Keelgate's `tenant_id`. v0.1 runs synchronously;
+background runs and run-event streaming are planned.
+
+The shipped `finance_basic` pack denies any `PROPOSE` or `WRITE` capability it does not know.
+`READ` tools need only a grant. The example agent will use paper-mode tools with either
+`finance_basic` or a small example pack of its own.
+
+## 6. Keelgate gaps
+
+These are listed, not rebuilt. "Handling" is what Sanvaya does in v0.1.
+
+| # | Gap | Handling in Sanvaya | Possible upstream change |
+|---|---|---|---|
+| K1 | Paper and simulation are the only execution modes | D1 | A separate, reviewed design for real execution |
+| K2 | `LLMClient` has no streaming, embeddings, `tool_choice`, response format or non-text content | Own gateway types and adapters | Not required for the loop |
+| K3 | `LoopState` keeps observations, but not other `ContextSource` items or the exact model messages | Record in the source, planner and LLM wrappers. "Offered" and "sent to the model" are recorded separately, because the context builder can drop an item | A "context built" hook |
+| K4 | Stored tool output is cut at 16,000 characters. A replay is then consistent with the cut copy, not the original | The tool-caller wrapper hashes the full output; the Passport flags truncation | Configurable limit and a truncation flag |
+| K5 | `Loop` takes a `ToolCaller`, but that protocol is not exported | Match its `call` signature structurally; add a test | Export it |
+| K6 | An `LLMError` ends the run as `error`, so a client cannot report a budget stop as its cause | The Passport stores Keelgate's `stop_reason` plus a Sanvaya detail such as `budget_exceeded` | A typed budget error mapped to a stop reason |
+| K7 | Policy audit records are keyed by `call_id`, not run id, and READ tools get no policy decision | Link calls in the tool-caller wrapper; the Passport says "grant only" for READ | Add run id to `CallContext` |
+| K8 | Default `Redactor` patterns miss some key formats, for example Google `AIza` and Hugging Face `hf_` | Add patterns; never put keys in span or log input in the first place | Add patterns |
+| K9 | Durable stores are mostly SQLite and single-host (their G1, G4, G12) | D6 | Postgres backends |
+| K10 | Checkpoints hold unredacted tool output, and the audit log holds unredacted arguments (their G7) | Document it; require file permissions and disk protection | Field-level redaction |
+| K11 | SQLite stores are synchronous and are called from async code | Accept in v0.1 and document it; Sanvaya's own store calls run off the event loop | Async store protocols |
+| K12 | Replay does not ask a model again or re-check policy (their G21) | The Passport's `replay` section says exactly what replay proves | Policy-replay mode |
+| K13 | `StopConditions` has no confidence threshold | Not offered. A verifier can reject a step, which is not the same thing | A confidence stop condition |
+| K14 | I found no path that records a human override as an eval label (search only) | The Passport records the decision; eval labels are planned | A label export from approvals |
+
+Keelgate also says of itself: "Do not point a production workload at this." Sanvaya v0.1 will be
+labelled alpha.
+
+## 7. Design of the Sanvaya parts
+
+### Authentication
+
+Clients use Sanvaya keys, never provider keys. Config names each key, its team, its allowed routes
+and where its value comes from (an environment variable or a secrets file outside the repository).
+Keys are held hashed in memory and compared in constant time. The server binds to `127.0.0.1` by
+default and refuses to listen on another address without at least one client key. While no client
+key is configured, it also refuses requests whose `Host` header is not a loopback name, so a web
+page cannot reach it through DNS rebinding.
+
+### Transport security (HTTPS)
+
+Inbound, plain HTTP is for loopback use. To listen on any other address, Sanvaya needs a client key
+**and** one of these, or it refuses to start:
+
+- **Built-in TLS:** config points to a certificate and a private key file, both outside the
+  repository, and Sanvaya serves HTTPS only. This uses Uvicorn's TLS support, so it adds no
+  dependency. Changing the certificate needs a restart.
+- **TLS proxy:** the operator sets `server.tls.mode: proxy` to state that a reverse proxy ends TLS.
+  Sanvaya cannot verify that the proxy exists or that the network behind it is private. It logs a
+  warning at start-up, and `SECURITY.md` says the plain port must be reachable only by the proxy.
+  This mode needs a client key even on a loopback address, because a proxy on the same machine can
+  publish that port.
+
+Built-in TLS accepts TLS 1.2 or later. An encrypted private key file is not supported in v0.1.
+
+Outbound, provider, OTLP and OPA URLs must use `https://` unless the host is loopback. A trusted
+private-network server, such as a local model server or the Compose collector, needs an explicit
+`allow_insecure_http: true` on that one endpoint, and `sanvaya check` reports each use. Hosted
+provider types (OpenAI, Anthropic, Gemini) cannot set it. A non-local
+Postgres connection must verify the server certificate unless the same kind of explicit exception is
+set. HTTPS certificate verification has no off switch. A private certificate authority is supported
+through a CA bundle setting. Redirects from a provider are not followed.
+
+Sanvaya does not issue or renew certificates. Client certificates (mutual TLS) are planned.
+
+### Cost and budgets
+
+- The price table is in config, matched exactly on provider and model, in USD per million tokens,
+  with an optional cached-input price. Sanvaya ships no built-in prices. Example prices are placeholders.
+- Each adapter normalises provider usage fields, including how cached tokens are counted.
+- Money is stored as integers (millionths of a dollar).
+- Budgets apply per key, team, route and agent (D9), over a UTC day, UTC month or total. All that
+  apply must pass. Spend records carry all four, so usage can be totalled by any of them.
+- Cost is computed from the operator's configured prices. Sanvaya adds no markup.
+- Before a call, Sanvaya atomically reserves an estimate (estimated input plus the maximum output),
+  then settles to actual usage. Reservations expire, so a crash does not hold budget for ever.
+- A hard limit is **not an exact cap**: input tokens are estimated, so actual cost can exceed a
+  reservation. The docs say so.
+- A model with no price, under a hard budget, is refused. A local model needs an explicit price of 0.
+- If a provider returns no usage (possible with some OpenAI-compatible servers), the reservation is
+  charged and marked `usage_source: estimated`.
+- Hard limit: HTTP 429, OpenAI-shaped error, code `budget_exceeded`, with a header asking SDKs not
+  to retry (an OpenAI SDK contract test will check that it is honoured). Soft limit: the request
+  continues with a warning header and span event.
+
+### Cache
+
+Off unless a route enables it. The key is a SHA-256 of the canonical request, resolved route and
+model, the config values that change the upstream request, and the **team**. Including the team is
+stricter than the brief: it stops one team receiving another's cached answer. API keys are never part
+of the key or the value. Cached responses are stored unredacted until they expire. Embeddings may be
+cached; semantic cache is planned.
+
+### Telemetry
+
+OTLP/HTTP through Keelgate's `instrument()`. One trace per request or agent run, with a child span
+per upstream attempt. Keelgate takes GenAI attribute names from
+`opentelemetry-semantic-conventions`; its lockfile has `0.66b2` with SDK `1.45.2`. Sanvaya pins that
+package exactly and documents the version. Upstream marks these conventions as in development.
+Prompt and response capture stays off by default. Redaction is always on.
+
+### Agent Passport
+
+The schema is versioned (`passport_version: "0"`). The four questions are the four main top-level
+sections. Besides them there are only the version and a small `header`.
+
+| Top level | Question | Content |
+|---|---|---|
+| `header` | | run id, kind, team, key name, agent, timestamps, status, revision, audit-chain reference |
+| `allowed` | What was it allowed to do? | route and targets, grant claims, tools with side effect and schema hash, policy engines and versions, budgets, execution mode |
+| `knew` | What did it know, and as of when? | `as_of`; context sources, memory-backed ones included, with origin, trust, `published_at` and hash, marked offered or sent; model calls with provider, model and message hash |
+| `stopped` | Why did it stop? | stop reason, detail, iterations, limits, tokens, cost, usage source, planner and verifier identity, verifier verdicts |
+| `replay` | Can you replay it? | whether it can be replayed and why not; `trace_id`; recorded inputs and tool outputs (per D3); hashes; truncation flags; provider attempts with outcome and latency; policy decisions; human approval decisions with approver, time and tier. Eval results are planned and the schema holds none in v0 |
+
+A field with nothing to report is an empty list or an explicit "not applicable", never left out.
+
+A `kind: request` Passport is not replayable through Keelgate and says so. A started record is written
+before any work, so a crash leaves an `incomplete` Passport and no silent hole. If that first write
+fails, the request is refused. A resumed run adds a new revision; old revisions are kept.
+
+## 8. Milestones
+
+Project rules for every milestone: built and planned work are always kept apart; no invented
+benchmarks, users or features; no claim that Sanvaya is first or unique. Docs use plain English,
+short sentences, no hype words, straight quotes, regular hyphens and no em dashes. The product name
+is kept in package metadata and one constant, and runtime strings come from that constant. A rename
+would still have to change the package directory, the CLI command and the config file name.
+
+Each milestone is one branch and one pull request, which I do not merge. It is done when lint, format check, `mypy --strict` and tests pass in CI
+(Python 3.11 and 3.12, Linux, plus one Windows job). I report and stop after each.
+
+| M | Build | Accepted when |
+|---|---|---|
+| M0 | This plan | You approve it |
+| M1 | Packaging, CI, secret scanning, config models and schema, `sanvaya up` and `check` | `/healthz` and `/v1/models` work from config; `check` prints no key material; tests show a non-loopback bind is refused without a client key and a TLS mode, built-in TLS serves HTTPS, and insecure outbound URLs are refused without their exception |
+| M2 | Provider protocol, four adapters, client auth, chat (both modes), embeddings | Mocked-provider tests pass for each adapter (embeddings per D4); the unmodified OpenAI SDK passes contract tests against a running server, over loopback HTTP and over HTTPS with a test certificate authority; adapters reject an untrusted certificate and do not follow redirects |
+| M3 | Aliases, fallbacks, timeouts, retries | Fault-injection tests cover timeout, 429, 5xx, non-retryable errors and failure mid-stream |
+| M4 | Store, migrations, budgets, cache | Concurrent requests cannot reserve past a hard limit (SQLite, and Postgres in CI); tests cover expiry, settle, team isolation in the cache |
+| M5 | Telemetry, Passport, `sanvaya passport`, Compose with an OTel Collector and Jaeger | Every request writes a schema-valid Passport; a CI job finds the trace in Jaeger; tests show planted keys reach no span, log, cache row or Passport; a test shows Sanvaya itself connects only to configured endpoints (D10) |
+| M6 | Harness, run API, example agent | An end-to-end run, including an approval and resume, gives one trace and a valid Passport that replays |
+| M7 | README, `ARCHITECTURE`, `CONFIG`, `SECURITY`, `PASSPORT`, `THREAT_MODEL`, CHANGELOG, release workflow with SBOM and PyPI publishing | The quickstart works from a clean environment; the workflow builds the package and SBOM; the launch checklist (section 11) is filled in. I tag `v0.1.0` only when you say so |
+
+Tests use mocked providers, so they show conformance to my reading of each provider's wire format,
+not to the live services. Opt-in live smoke tests will exist. Until someone runs them with real
+keys, the docs will say live providers are unverified.
+
+**Local limits:** this machine has Python 3.11.0 and `uv`, but no Docker, OPA or `make` on the path.
+Collector, Jaeger and Postgres checks can only run in CI unless you install Docker.
+
+## 9. Dependencies to approve
+
+Ranges in `pyproject.toml` with exact versions in a committed `uv.lock`, as Keelgate does. Versions
+marked "KG" are the ones in Keelgate's lockfile. Licences are from my general knowledge; M1 verifies
+them against package metadata, and I will come back to you if any differs.
+
+| Runtime | KG version | Licence | Why |
+|---|---|---|---|
+| `keelgate[otlp]` | 0.3.2 | Apache-2.0 | Harness, tracing, OTLP export |
+| `fastapi` | 0.142.2 | MIT | HTTP API |
+| `uvicorn` | 0.54.0 | BSD-3-Clause | Server |
+| `httpx` | 0.28.1 | BSD-3-Clause | Provider adapters |
+| `pydantic` | 2.13.5 | MIT | Models and config |
+| `pyyaml` | 6.0.3 | MIT | Read `sanvaya.yaml` (`safe_load` only) |
+| `opentelemetry-sdk` | 1.45.2 | Apache-2.0 | Imported directly |
+| `opentelemetry-semantic-conventions` | 0.66b2 | Apache-2.0 | Pinned exactly |
+| Optional extra `postgres`: `psycopg[binary,pool]` | 3.3.6 | **LGPL-3.0** | Postgres store; also what Keelgate's `PostgresAuditStore` uses |
+
+`psycopg` is copyleft (LGPL). It would be an optional extra and not bundled in Sanvaya's wheel. An
+alternative driver such as `asyncpg` would not serve Keelgate's `PostgresAuditStore`.
+**Recommendation: use `psycopg` as an optional extra.**
+
+Development and CI only: `pytest`, `pytest-cov`, `hypothesis`, `mypy`, `ruff`, `pre-commit`,
+`detect-secrets`, `openai` (contract tests only), `jsonschema` (schema validation tests),
+`types-pyyaml`, `cyclonedx-bom` (SBOM; not in Keelgate's lockfile). CI also uses gitleaks, as
+Keelgate does. No LiteLLM or similar proxy library, and no vendor SDK at runtime from Sanvaya's own
+dependencies.
+
+## 10. Out of scope for v0.1 (all planned)
+
+Self-healing actions; online evals and a judge library; compliance packs; IDE extensions; dashboard
+UI; managed cloud; SSO and RBAC; semantic cache; OpenAI Responses API; inbound Anthropic Messages
+API; real (non-paper) agent execution; background agent runs; multi-instance agent runs; a
+published container image.
+
+No employer or client code, data, architecture or names are used.
+
+## 11. Launch checklist
+
+All six must be done before v0.1 is announced. None is done yet.
+
+| # | Gate | Done when | Needs from the maintainer |
+|---|---|---|---|
+| L1 | Real provider tests | Every provider the docs call supported has passed live tests for chat, streaming, errors and reported usage, and embeddings where it offers them. The date and models are recorded. An untested provider is labelled untested | Test keys; the tests may cost money |
+| L2 | Real app tests | The docs name only apps and IDEs that were actually tested, with their versions | Access to any app that needs an account |
+| L3 | Clean installation | Someone who did not build Sanvaya follows the five-minute quickstart on a clean machine, and the problems they find are fixed | A tester |
+| L4 | Easy installation | The package name is confirmed available, and the release is published to PyPI by trusted publishing | PyPI setup, and a go-ahead at release time |
+| L5 | Security basics | `docs/THREAT_MODEL.md` is complete; a review by someone other than the author is done and serious findings are fixed; `SECURITY.md` gives a private way to report vulnerabilities that has been checked | A reviewer, and turning on private vulnerability reporting |
+| L6 | Honest labelling | The README and release notes say alpha and list what is untested, unsupported or planned | |
+
+The threat model starts in M1 and is updated in every milestone that adds an attack surface.
