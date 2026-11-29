@@ -1,0 +1,338 @@
+{
+  "$defs": {
+    "ClientKeyConfig": {
+      "additionalProperties": false,
+      "description": "A key that applications use to call this server. It is never a provider key.",
+      "properties": {
+        "name": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "routes": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 256,
+                "minLength": 1,
+                "pattern": "^\\S+$",
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Routes"
+        },
+        "secret": {
+          "$ref": "#/$defs/SecretRef"
+        },
+        "team": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "title": "Team",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "team",
+        "secret"
+      ],
+      "title": "ClientKeyConfig",
+      "type": "object"
+    },
+    "ProviderConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "allow_insecure_http": {
+          "default": false,
+          "title": "Allow Insecure Http",
+          "type": "boolean"
+        },
+        "api_key": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "base_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Base Url"
+        },
+        "ca_bundle": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ca Bundle"
+        },
+        "type": {
+          "$ref": "#/$defs/ProviderType"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "ProviderConfig",
+      "type": "object"
+    },
+    "ProviderType": {
+      "enum": [
+        "openai",
+        "anthropic",
+        "gemini",
+        "openai_compatible"
+      ],
+      "title": "ProviderType",
+      "type": "string"
+    },
+    "RouteConfig": {
+      "additionalProperties": false,
+      "description": "A model name that clients can ask for, and the provider models behind it.",
+      "properties": {
+        "model": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "^\\S+$",
+          "title": "Model",
+          "type": "string"
+        },
+        "targets": {
+          "items": {
+            "$ref": "#/$defs/TargetConfig"
+          },
+          "minItems": 1,
+          "title": "Targets",
+          "type": "array"
+        }
+      },
+      "required": [
+        "model",
+        "targets"
+      ],
+      "title": "RouteConfig",
+      "type": "object"
+    },
+    "SecretRef": {
+      "additionalProperties": false,
+      "description": "Where to read a secret from. The configuration file never holds the secret itself.",
+      "properties": {
+        "env": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Z_][A-Z0-9_]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Env"
+        },
+        "file_key": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "File Key"
+        }
+      },
+      "title": "SecretRef",
+      "type": "object"
+    },
+    "ServerConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "default": "127.0.0.1",
+          "pattern": "^[A-Za-z0-9_.:-]+$",
+          "title": "Host",
+          "type": "string"
+        },
+        "port": {
+          "default": 8080,
+          "maximum": 65535,
+          "minimum": 1,
+          "title": "Port",
+          "type": "integer"
+        },
+        "tls": {
+          "$ref": "#/$defs/TlsConfig",
+          "default": {
+            "cert_file": null,
+            "key_file": null,
+            "mode": "off"
+          }
+        }
+      },
+      "title": "ServerConfig",
+      "type": "object"
+    },
+    "TargetConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "^\\S+$",
+          "title": "Model",
+          "type": "string"
+        },
+        "provider": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "title": "Provider",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "model"
+      ],
+      "title": "TargetConfig",
+      "type": "object"
+    },
+    "TlsConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "cert_file": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cert File"
+        },
+        "key_file": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Key File"
+        },
+        "mode": {
+          "$ref": "#/$defs/TlsMode",
+          "default": "off"
+        }
+      },
+      "title": "TlsConfig",
+      "type": "object"
+    },
+    "TlsMode": {
+      "enum": [
+        "off",
+        "builtin",
+        "proxy"
+      ],
+      "title": "TlsMode",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "client_keys": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ClientKeyConfig"
+      },
+      "title": "Client Keys",
+      "type": "array"
+    },
+    "providers": {
+      "minProperties": 1,
+      "patternProperties": {
+        "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$": {
+          "$ref": "#/$defs/ProviderConfig"
+        }
+      },
+      "title": "Providers",
+      "type": "object"
+    },
+    "routes": {
+      "items": {
+        "$ref": "#/$defs/RouteConfig"
+      },
+      "minItems": 1,
+      "title": "Routes",
+      "type": "array"
+    },
+    "secrets_file": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Secrets File"
+    },
+    "server": {
+      "$ref": "#/$defs/ServerConfig",
+      "default": {
+        "host": "127.0.0.1",
+        "port": 8080,
+        "tls": {
+          "cert_file": null,
+          "key_file": null,
+          "mode": "off"
+        }
+      }
+    },
+    "version": {
+      "const": 0,
+      "title": "Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "providers",
+    "routes"
+  ],
+  "title": "Sanvaya configuration, version 0",
+  "type": "object"
+}

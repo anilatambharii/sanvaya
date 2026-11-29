@@ -1,0 +1,39 @@
+# Example configuration. See docs/CONFIG.md.
+# This file holds no secrets. It only says where to read them from.
+# Replace the model names below with models your provider account offers.
+version: 0
+
+server:
+  # Loopback only. To listen on another address you need a client key and TLS.
+  host: 127.0.0.1
+  port: 8080
+  tls:
+    # "off" (loopback only), "builtin" (this server serves HTTPS) or "proxy".
+    mode: "off"
+    # For "builtin". Both files must be outside any Git repository.
+    # cert_file: ~/.sanvaya/server.pem
+    # key_file: ~/.sanvaya/server.key
+
+# Keys your applications use to call this server. They are not provider keys.
+# Needed to listen beyond loopback. Each must be at least 32 random characters.
+# client_keys:
+#   - name: app-one
+#     team: platform
+#     secret: {env: SANVAYA_APP_ONE_KEY}
+#     routes: [default]   # leave out to allow every route
+
+providers:
+  openai:
+    type: openai
+    api_key: {env: OPENAI_API_KEY}
+
+  # A model server on this machine, such as vLLM, Ollama or LM Studio.
+  # local:
+  #   type: openai_compatible
+  #   base_url: http://127.0.0.1:11434/v1
+
+routes:
+  - model: default
+    targets:
+      - provider: openai
+        model: replace-with-a-model-name
