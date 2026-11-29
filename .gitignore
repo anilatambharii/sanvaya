@@ -221,3 +221,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Sanvaya: never commit keys, certificates or local secrets
+*.pem
+*.key
+secrets.yaml
