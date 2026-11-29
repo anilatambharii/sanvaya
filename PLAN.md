@@ -197,8 +197,9 @@ Clients use Sanvaya keys, never provider keys. Config names each key, its team, 
 and where its value comes from (an environment variable or a secrets file outside the repository).
 Keys are held hashed in memory and compared in constant time. The server binds to `127.0.0.1` by
 default and refuses to listen on another address without at least one client key. While no client
-key is configured, it also refuses requests whose `Host` header is not a loopback name, so a web
-page cannot reach it through DNS rebinding.
+key is configured, it also refuses requests whose `Host` header is not a loopback name (DNS
+rebinding) and requests whose `Origin` header names a web page from another machine, so a web page
+cannot use it.
 
 ### Transport security (HTTPS)
 
