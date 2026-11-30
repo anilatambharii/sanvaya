@@ -1,5 +1,6 @@
 """Shared test data and types."""
 
+import socket
 import ssl
 import urllib.request
 from collections.abc import Callable
@@ -46,3 +47,13 @@ def fetch(url: str, context: ssl.SSLContext | None = None, **headers: str) -> tu
     request = urllib.request.Request(url, headers=headers)
     with urllib.request.build_opener(*handlers).open(request, timeout=10) as response:
         return response.status, response.headers
+
+
+def free_ports(count: int) -> list[int]:
+    sockets = [socket.socket() for _ in range(count)]
+    for sock in sockets:
+        sock.bind(("127.0.0.1", 0))
+    ports = [sock.getsockname()[1] for sock in sockets]
+    for sock in sockets:
+        sock.close()
+    return ports

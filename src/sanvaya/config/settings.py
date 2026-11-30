@@ -63,7 +63,6 @@ class _Resolver:
         client_keys = self._client_keys({key.get_secret_value() for key in provider_keys.values()})
         tls_context = self._tls_context()
         self._check_providers()
-        self._check_routes()
         if self._problems:
             raise ConfigError(self._problems)
         if not client_keys:
@@ -162,12 +161,6 @@ class _Resolver:
             return None
         self._certificate_sha256 = hashlib.sha256(cert.read_bytes()).hexdigest()
         return context
-
-    def _check_routes(self) -> None:
-        if any(len(route.targets) > 1 for route in self._config.routes):
-            self._warnings.append(
-                "routes: only the first target is used; fallback is not built yet"
-            )
 
     def _check_providers(self) -> None:
         for name, provider in self._config.providers.items():

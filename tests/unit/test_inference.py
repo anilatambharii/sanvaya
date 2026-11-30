@@ -85,21 +85,6 @@ def test_a_provider_without_a_key_gets_no_authorization(write_config: WriteConfi
     assert "authorization" not in seen[0].headers
 
 
-def test_only_the_first_target_is_used_and_check_says_so(write_config: WriteConfig) -> None:
-    targets = [{"provider": "openai", "model": m} for m in ("first", "second")]
-    routes = [{"model": "fast", "targets": targets}]
-    asked: list[str] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        asked.append(json.loads(request.content)["model"])
-        return httpx.Response(500)
-
-    assert post(write_config, handler, routes=routes).status_code == 502
-    assert asked == ["first"]
-    settings = load_settings(write_config(routes=routes), ENV)
-    assert any("only the first target" in warning for warning in settings.warnings)
-
-
 @pytest.mark.parametrize("path", ["/v1/chat/completions", "/v1/embeddings"])
 def test_a_client_key_is_required(path: str, write_config: WriteConfig) -> None:
     def never(_: httpx.Request) -> httpx.Response:
@@ -230,11 +215,19 @@ def sse(content: bytes) -> Handler:
     )
 
 
-@pytest.mark.parametrize("content", [b"", b"data: {}\n\n", b"data: \xff\n\n"])
-def test_a_broken_stream_ends_with_an_error_and_no_done(
+@pytest.mark.parametrize("content", [b"", b"data: \xff\n\n"], ids=["empty", "not-utf8"])
+def test_a_stream_that_fails_before_any_data_is_an_ordinary_error(
     content: bytes, write_config: WriteConfig
 ) -> None:
     response = post(write_config, sse(content), body={**CHAT, "stream": True})
+    assert error(response) == (502, "upstream_stream_error")
+
+
+def test_a_stream_that_fails_later_ends_with_an_error_and_no_done(
+    write_config: WriteConfig,
+) -> None:
+    response = post(write_config, sse(b"data: {}\n\n"), body={**CHAT, "stream": True})
+    assert response.status_code == 200
     last = response.text.strip().split("\n\n")[-1]
     assert json.loads(last.removeprefix("data: "))["error"]["code"] == "upstream_stream_error"
     assert "[DONE]" not in response.text

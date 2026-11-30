@@ -26,6 +26,7 @@ TEXT = "Hello\u2028world"
 class Seen:
     requests: list[tuple[str, dict[str, str], dict[str, Any]]] = field(default_factory=list)
     stream_closed: threading.Event = field(default_factory=threading.Event)
+    silent_closed: threading.Event = field(default_factory=threading.Event)
 
 
 def completion(model: str, message: dict[str, Any], reason: str) -> dict[str, Any]:
@@ -50,6 +51,22 @@ def chunk(model: str, delta: dict[str, Any], reason: str | None = None) -> str:
     return f"data: {json.dumps(body, ensure_ascii=False)}\n\n"
 
 
+async def misbehaviour(model: str, seen: Seen) -> Response | None:
+    if model == "rate-limited":
+        error = {"error": {"message": "slow down", "type": "rate_limit_error"}}
+        return JSONResponse(error, 429, headers={"Retry-After": "7"})
+    if model == "unavailable":
+        error = {"error": {"message": "unavailable"}}
+        return JSONResponse(error, 503, headers={"Retry-After": "1"})
+    if model == "silent":
+        return StreamingResponse(silence(seen), media_type="text/event-stream")
+    if model == "redirect":
+        return Response(status_code=307, headers={"Location": "/v1/elsewhere"})
+    if model == "slow":
+        await asyncio.sleep(8)
+    return None
+
+
 def provider_app(seen: Seen) -> FastAPI:
     """The provider model name chooses how it behaves."""
     app = FastAPI()
@@ -59,11 +76,9 @@ def provider_app(seen: Seen) -> FastAPI:
         body = await request.json()
         seen.requests.append(("chat", dict(request.headers), body))
         model = body["model"]
-        if model == "rate-limited":
-            error = {"error": {"message": "slow down", "type": "rate_limit_error"}}
-            return JSONResponse(error, 429, headers={"Retry-After": "7"})
-        if model == "redirect":
-            return Response(status_code=307, headers={"Location": "/v1/elsewhere"})
+        trouble = await misbehaviour(model, seen)
+        if trouble is not None:
+            return trouble
         if body.get("stream"):
             return StreamingResponse(stream(model, seen), media_type="text/event-stream")
         if "tools" in body:
@@ -114,6 +129,14 @@ async def stream(model: str, seen: Seen) -> AsyncIterator[str]:
         yield "data: [DONE]\n\n"
     finally:
         seen.stream_closed.set()
+
+
+async def silence(seen: Seen) -> AsyncIterator[str]:
+    try:
+        await asyncio.sleep(8)
+        yield "data: [DONE]\n\n"
+    finally:
+        seen.silent_closed.set()
 
 
 @contextmanager

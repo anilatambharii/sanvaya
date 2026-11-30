@@ -124,7 +124,7 @@
     },
     "RouteConfig": {
       "additionalProperties": false,
-      "description": "A model name that clients can ask for, and the provider models behind it.",
+      "description": "A model name that clients can ask for, and the provider models behind it.\n\nThe targets are tried in order. Listing more than one turns on fallback.",
       "properties": {
         "model": {
           "maxLength": 256,
@@ -133,6 +133,13 @@
           "title": "Model",
           "type": "string"
         },
+        "retries": {
+          "default": 1,
+          "maximum": 5,
+          "minimum": 0,
+          "title": "Retries",
+          "type": "integer"
+        },
         "targets": {
           "items": {
             "$ref": "#/$defs/TargetConfig"
@@ -140,6 +147,20 @@
           "minItems": 1,
           "title": "Targets",
           "type": "array"
+        },
+        "timeout_seconds": {
+          "default": 600,
+          "exclusiveMinimum": 0,
+          "maximum": 3600,
+          "title": "Timeout Seconds",
+          "type": "number"
+        },
+        "total_timeout_seconds": {
+          "default": 900,
+          "exclusiveMinimum": 0,
+          "maximum": 7200,
+          "title": "Total Timeout Seconds",
+          "type": "number"
         }
       },
       "required": [
