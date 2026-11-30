@@ -73,6 +73,7 @@ class TlsConfig(StrictModel):
 class ServerConfig(StrictModel):
     host: Annotated[str, Field(pattern=r"^[A-Za-z0-9_.:-]+$")] = "127.0.0.1"
     port: Annotated[int, Field(ge=1, le=65535)] = 8080
+    max_request_bytes: Annotated[int, Field(ge=1024, le=100 * 1024 * 1024)] = 10 * 1024 * 1024
     tls: TlsConfig = TlsConfig()
 
 

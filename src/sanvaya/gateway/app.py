@@ -1,6 +1,7 @@
 """The HTTP application."""
 
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, Request, Response
@@ -13,7 +14,10 @@ from sanvaya.config.network import host_from_header, is_loopback_host, is_loopba
 from sanvaya.config.settings import ClientKey, Settings
 from sanvaya.exposure import ExposureError, ExposureGuard, needs_approval, surface_of
 from sanvaya.gateway.auth import authenticate
+from sanvaya.gateway.body import RequestError, read_json_object
 from sanvaya.gateway.errors import AuthenticationError, error_response
+from sanvaya.gateway.inference import Inference
+from sanvaya.providers import ProviderError, TransportFactory, build_providers
 
 
 class Health(BaseModel):
@@ -32,14 +36,37 @@ class ModelList(BaseModel):
     data: list[ModelInfo]
 
 
-def create_app(settings: Settings, exposure: ExposureGuard | None = None) -> FastAPI:
-    """Build the application. Settings that reach beyond this machine need an ``exposure`` guard."""
+def create_app(
+    settings: Settings,
+    exposure: ExposureGuard | None = None,
+    *,
+    transport: TransportFactory | None = None,
+) -> FastAPI:
+    """Build the application. Settings that reach beyond this machine need an ``exposure`` guard.
+
+    ``transport`` lets a test answer for a provider without a network.
+    """
     if needs_approval(settings) and (exposure is None or exposure.surface != surface_of(settings)):
         raise ExposureError("these settings reach beyond this machine and are not approved")
     # The interactive docs and OpenAPI routes would be unauthenticated, so they are off.
+    providers = build_providers(settings, transport)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        for provider in providers.values():
+            await provider.aclose()
+
     app = FastAPI(
-        title=PRODUCT_NAME, version=__version__, docs_url=None, redoc_url=None, openapi_url=None
+        title=PRODUCT_NAME,
+        version=__version__,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=lifespan,
     )
+    inference = Inference(settings, providers)
+    limit = settings.config.server.max_request_bytes
 
     if exposure is not None:
 
@@ -96,6 +123,19 @@ def create_app(settings: Settings, exposure: ExposureGuard | None = None) -> Fas
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    @app.exception_handler(RequestError)
+    async def on_request_error(_: Request, exc: RequestError) -> Response:
+        return error_response(
+            exc.status, exc.message, error_type="invalid_request_error", code=exc.code
+        )
+
+    @app.exception_handler(ProviderError)
+    async def on_provider_error(_: Request, exc: ProviderError) -> Response:
+        headers = None if exc.retry_after is None else {"Retry-After": exc.retry_after}
+        return error_response(
+            exc.status, exc.message, error_type=exc.error_type, code=exc.code, headers=headers
+        )
+
     @app.exception_handler(HTTPException)
     async def on_http_error(_: Request, exc: HTTPException) -> Response:
         return error_response(
@@ -120,5 +160,18 @@ def create_app(settings: Settings, exposure: ExposureGuard | None = None) -> Fas
                 if allowed is None or route.model in allowed
             ]
         )
+
+    # The key is checked before the body is read.
+    @app.post("/v1/chat/completions")
+    async def chat_completions(
+        request: Request, key: Annotated[ClientKey | None, Depends(caller)]
+    ) -> Response:
+        return await inference.chat(await read_json_object(request, limit), key)
+
+    @app.post("/v1/embeddings")
+    async def embeddings(
+        request: Request, key: Annotated[ClientKey | None, Depends(caller)]
+    ) -> Response:
+        return await inference.embeddings(await read_json_object(request, limit), key)
 
     return app

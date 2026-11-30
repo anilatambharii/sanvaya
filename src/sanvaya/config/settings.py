@@ -14,7 +14,7 @@ from sanvaya.config.loader import load_config
 from sanvaya.config.models import Config, TlsMode
 from sanvaya.config.network import is_cleartext_remote
 from sanvaya.config.secrets import load_secrets_file, resolve_secret
-from sanvaya.tls import TlsError, check_ca_bundle, server_context
+from sanvaya.tls import TlsError, ca_context, server_context
 
 MIN_CLIENT_KEY_LENGTH = 32
 
@@ -34,6 +34,7 @@ class Settings:
     provider_keys: Mapping[str, SecretStr]
     tls_context: ssl.SSLContext | None
     certificate_sha256: str | None
+    ca_contexts: Mapping[str, ssl.SSLContext]  # by provider name
     warnings: tuple[str, ...]
 
 
@@ -54,6 +55,7 @@ class _Resolver:
         self._warnings: list[str] = []
         self._file_secrets: dict[str, SecretStr] = {}
         self._certificate_sha256: str | None = None
+        self._ca_contexts: dict[str, ssl.SSLContext] = {}
 
     def resolve(self) -> Settings:
         self._read_secrets_file()
@@ -61,6 +63,7 @@ class _Resolver:
         client_keys = self._client_keys({key.get_secret_value() for key in provider_keys.values()})
         tls_context = self._tls_context()
         self._check_providers()
+        self._check_routes()
         if self._problems:
             raise ConfigError(self._problems)
         if not client_keys:
@@ -78,6 +81,7 @@ class _Resolver:
             provider_keys=provider_keys,
             tls_context=tls_context,
             certificate_sha256=self._certificate_sha256,
+            ca_contexts=self._ca_contexts,
             warnings=tuple(self._warnings),
         )
 
@@ -159,6 +163,12 @@ class _Resolver:
         self._certificate_sha256 = hashlib.sha256(cert.read_bytes()).hexdigest()
         return context
 
+    def _check_routes(self) -> None:
+        if any(len(route.targets) > 1 for route in self._config.routes):
+            self._warnings.append(
+                "routes: only the first target is used; fallback is not built yet"
+            )
+
     def _check_providers(self) -> None:
         for name, provider in self._config.providers.items():
             if provider.base_url is not None and is_cleartext_remote(provider.base_url):
@@ -167,7 +177,8 @@ class _Resolver:
                 )
             if provider.ca_bundle is not None:
                 try:
-                    check_ca_bundle(resolve_path(provider.ca_bundle, self._base_dir))
+                    bundle = resolve_path(provider.ca_bundle, self._base_dir)
+                    self._ca_contexts[name] = ca_context(bundle)
                 except TlsError as exc:
                     self._problems.append(f"providers.{name}.ca_bundle: {exc}")
 

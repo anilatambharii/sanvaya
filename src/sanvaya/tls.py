@@ -1,4 +1,4 @@
-"""TLS settings for the server and checks for private certificate authorities."""
+"""TLS settings for the server and for private certificate authorities."""
 
 import ssl
 from pathlib import Path
@@ -32,12 +32,14 @@ def server_context(cert_file: Path, key_file: Path) -> ssl.SSLContext:
     return context
 
 
-def check_ca_bundle(path: Path) -> None:
-    """Raise TlsError unless the file holds at least one usable CA certificate."""
+def ca_context(path: Path) -> ssl.SSLContext:
+    """Build a client context that trusts only the certificate authorities in the file."""
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     try:
         context.load_verify_locations(cafile=path)
     except (OSError, ValueError):
         raise TlsError("cannot load the CA bundle: it must be a PEM file") from None
     if not context.get_ca_certs():
         raise TlsError("the CA bundle holds no CA certificate")
+    return context

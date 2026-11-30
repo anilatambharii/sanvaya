@@ -12,6 +12,7 @@ from sanvaya.cli.output import err, out
 from sanvaya.config import ConfigError, Settings, load_settings
 from sanvaya.exposure import ApprovalStore, ExposureError
 from sanvaya.gateway import base_url, build_server
+from sanvaya.providers import SUPPORTED_TYPES
 
 _EXPOSE_ACTIONS = (
     ("approve", "approve access from beyond this machine (asks you in a terminal)"),
@@ -52,7 +53,8 @@ def _report(settings: Settings, approvals: ApprovalStore) -> None:
     out(f"exposure:    {expose.describe_exposure(settings, approvals)}")
     for name, provider in config.providers.items():
         key = "found" if name in settings.provider_keys else "none configured"
-        out(f"provider:    {name} ({provider.type.value}), key: {key}")
+        note = "" if provider.type in SUPPORTED_TYPES else " (adapter not built yet)"
+        out(f"provider:    {name} ({provider.type.value}), key: {key}{note}")
     for route in config.routes:
         out(f"route:       {route.model}")
     out(f"client keys: {len(settings.client_keys)}")
