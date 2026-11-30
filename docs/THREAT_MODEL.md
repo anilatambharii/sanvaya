@@ -1,15 +1,16 @@
 # Threat model
 
-**Status: incomplete.** It covers what is built through milestone M1 and the part of M2 that calls
-OpenAI-format providers. It is updated whenever a
+**Status: incomplete.** It covers what is built through milestone M2. It is updated whenever a
 milestone adds a way to attack Sanvaya. It has **not** had an independent review.
 
 ## What is built
 
 Configuration loading, secret resolution, client authentication, TLS for incoming connections,
 exposure approval, `GET /healthz`, `GET /v1/models`, chat completions and embeddings for
-OpenAI and OpenAI-compatible providers. The only things Sanvaya stores are exposure approvals
-and their log. Prompts and answers pass through memory and are not stored or logged.
+OpenAI, OpenAI-compatible, Anthropic and Gemini providers. On disk, Sanvaya stores only exposure
+approvals and their log. It does not log prompts or answers. For Claude and Gemini routes it keeps
+each turn that asks for tools **in memory** for a while, including the model's text, its tool call
+arguments and its reasoning data.
 
 ## What we protect
 
@@ -20,6 +21,7 @@ and their log. Prompts and answers pass through memory and are not stored or log
 | TLS private key | It lets someone pose as this server |
 | Configuration file | It decides where provider keys are sent |
 | Exposure approval | It decides whether others can reach the server |
+| Kept tool turns | They can hold personal or secret data from a conversation |
 
 Budgets, caches, traces, Agent Passports and agent actions are not handled yet.
 
@@ -58,9 +60,12 @@ changing `base_url`. Review changes to it as you would review code.
 | T17 | A client gets the provider key, or sends its own key to the provider | Client headers are not passed on. Errors for a refused provider key are replaced. The key is removed from other provider error messages | A provider that returns the key in a **successful** answer, or altered in an error, is not detected |
 | T18 | A client uses a model it should not | A key's route list is checked, and a refused route looks like one that does not exist | For OpenAI-format providers every other field passes through, so a client can use any feature of that model, including provider-side tools that cost money or reach the web |
 | T19 | A web page sends a request through someone's browser | Requests must be `application/json`, plus the key or the `Host` and `Origin` checks | |
+| T20 | One team reads or uses another's kept tool turn | Kept turns are separated by team, provider and model, and found by their tool call ids. A turn is used only if the client's text and calls match it | Keys of the same team share them. With no client keys, all local users share them |
+| T21 | Kept tool turns leak from memory | Sanvaya keeps them in memory and does not write them to disk or log them. They expire after their last use and each team has a size limit | Not encrypted in memory. A memory dump, swap file or debugger could expose them. Expired data stays until tool data is next stored or looked up. Memory is not securely erased |
+| T22 | One team pushes out another's tool turns, or fills memory | The size limit is per team, and a team only evicts its own data | A busy team can interrupt its own conversations. Total memory grows with the number of teams. The limit counts stored content, not Python's overhead |
+| T23 | A translated request means something different from what the client sent | Only a listed set of fields is accepted, and others are refused. A changed tool turn is refused rather than replaced. A configured model name is encoded so that it cannot change the address called | Tested against simulated providers only |
 
 ## Not covered yet
 
-The Anthropic and Gemini adapters, guardrails on prompts and answers, routing, budgets, caching,
-telemetry, Agent Passports,
+Guardrails on prompts and answers, routing, budgets, caching, telemetry, Agent Passports,
 the database and agent tools. Each is added here in the milestone that builds it.

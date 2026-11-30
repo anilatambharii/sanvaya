@@ -35,6 +35,8 @@ A secret must be printable ASCII without spaces at either end.
 | `tls.mode` | `off` | `off`, `builtin` or `proxy` |
 | `tls.cert_file`, `tls.key_file` | none | PEM files, only for `builtin` |
 | `max_request_bytes` | `10485760` (10 MiB) | Largest request body, from 1 KiB to 100 MiB |
+| `tool_state.ttl_seconds` | `3600` | How long [tool conversation data](#tool-use-with-claude-and-gemini) is kept after its last use, from 60 to 86400 |
+| `tool_state.max_bytes_per_team` | `16777216` (16 MiB) | How much of it each team may hold, from 1 MiB to 1 GiB |
 
 Relative paths start from the folder that holds `sanvaya.yaml`. `~` means your home folder.
 
@@ -151,9 +153,9 @@ and programs on the same machine can still use it.
 
 ## `providers`
 
-A mapping of your own names to providers. Calls work for `openai` and `openai_compatible`. The
-`anthropic` and `gemini` adapters are **planned**: their settings are validated, and a request for
-such a route gets an error. No adapter has been tested against a live provider.
+A mapping of your own names to providers. **No adapter has been tested against a live
+provider.** They are tested against simulated ones, built from each provider's documentation and,
+for Gemini's request shapes, its official Python SDK.
 
 | Setting | Meaning |
 |---|---|
@@ -162,6 +164,16 @@ such a route gets an error. No adapter has been tested against a live provider.
 | `base_url` | Required for `openai_compatible`. No user name, password or query string |
 | `allow_insecure_http` | Only for `openai_compatible`: permit `http://` to another machine |
 | `ca_bundle` | PEM file with certificate authorities. For this provider it **replaces** the usual trusted list |
+| `default_max_tokens` | Only for `anthropic`. The output limit when a request sets none. Default `16000` |
+
+Claude requires an output limit on every request. A higher limit allows longer answers, which can
+cost more. If an answer reaches the limit, its `finish_reason` is `length`. If a model allows less
+than the default, set a lower value.
+
+The default addresses are `https://api.openai.com/v1`, `https://api.anthropic.com/v1` and
+`https://generativelanguage.googleapis.com/v1beta`. Sanvaya uses Anthropic API version
+`2026-10-21` and Gemini's `generateContent` API. Google now labels that API "legacy" and has a
+newer Interactions API, which Sanvaya does not use.
 
 `base_url` must use `https://` unless the host is loopback. The exception is
 `allow_insecure_http: true` on one `openai_compatible` provider, for a server on a network you
@@ -190,15 +202,72 @@ Only the **first** target is used today. Fallback to the others is **planned** (
 ## Requests and errors
 
 `POST /v1/chat/completions` (with or without streaming) and `POST /v1/embeddings` use the OpenAI
-shapes. Send `Content-Type: application/json`. For `openai` and `openai_compatible` providers,
-Sanvaya changes only `model`, to the target's model name. It passes every other field and the
-provider's answer through. Request headers are not passed on.
+shapes. Send `Content-Type: application/json`. Request headers are not passed on.
+
+For `openai` and `openai_compatible` providers, Sanvaya changes only `model`, to the target's model
+name. It passes every other field and the provider's answer through.
+
+### Claude and Gemini routes
+
+Sanvaya translates requests and answers. It supports only what is listed here. Anything else gets
+a 400 error; it is never silently dropped. A field set to `null` counts as left out.
+
+| | Claude | Gemini |
+|---|---|---|
+| Text messages, as a string or text parts | Yes | Yes |
+| Images, audio, files | No | No |
+| `system` and `developer` messages, **before** the conversation only | Yes | Yes |
+| `stream`, `stream_options.include_usage` | Yes | Yes |
+| `max_tokens`, `max_completion_tokens`, `stop` | Yes | Yes |
+| Function tools, `tool_choice` | Yes | Yes |
+| `parallel_tool_calls: false` | Yes | No |
+| `strict` tools | Yes | No |
+| `temperature`, `top_p` | **No**: Claude's API version refuses them, even at their defaults | Yes |
+| `n` | Only `1` | Only `1` |
+| Anything not listed, such as `response_format`, `user`, `seed`, `logprobs` | No | No |
+| Embeddings | **No**: Anthropic has no embeddings API (`unsupported_operation`) | Yes |
+
+A model may refuse something listed here, such as a forced `tool_choice`. Its error is passed on.
+
+- **Reasoning is not shown.** Claude's thinking and Gemini's thought summaries are left out of
+  answers.
+- **Usage:** `prompt_tokens` includes cached input. For Gemini, `completion_tokens` includes
+  reasoning tokens. If a provider reports no usage, there is no `usage` field.
+- **Gemini tool results** go to Gemini as they are when they are a JSON object. Other text is sent
+  as `{"output": text}`.
+- **Gemini embeddings** accept text only, with `dimensions` and `encoding_format` (`float` or
+  `base64`; the OpenAI Python SDK asks for `base64`).
+
+### Tool use with Claude and Gemini
+
+With a tool call, Claude and Gemini return model data (thinking blocks, thought signatures) that
+goes back with the tool's result. The OpenAI format has no place for it. So Sanvaya **keeps the
+provider's turn in memory** and sends it back unchanged. Your application does not need to store
+it. Know these limits:
+
+- It is kept **in memory only**, separated by team, and removed after `tool_state.ttl_seconds`
+  without use, or sooner to stay within the team's size limit. Expired data is removed the next
+  time tool data is stored or looked up, so an idle server holds it longer.
+- **One server process.** A restart loses it. Two instances do not share it, so every request of a
+  tool conversation must reach the same one.
+- If it is gone, the request gets `tool_state_unavailable`. To go on, remove the unfinished tool
+  calls and their results from your messages and ask again. The same happens if you switch to
+  another model in the middle of a tool conversation.
+- Return each assistant message with its text and tool calls **unchanged**. A changed one gets
+  `tool_turn_changed`. The same JSON arguments written differently are fine.
+- A tool conversation ends with your next user message after the model has replied to the tool
+  results. Earlier turns are rebuilt from your messages, without the reasoning data. For Gemini,
+  signatures on plain-text answers are not kept either, which may affect answer quality.
+- **Keep the system prompt, tools and earlier messages the same** during a tool conversation.
+  Claude can refuse a request whose earlier content changed.
 
 | Status | `error.code` | Meaning |
 |---|---|---|
 | 401 | `invalid_api_key` | Your Sanvaya client key is missing or wrong |
 | 404 | `model_not_found` | No such model for your key |
 | 400, 413, 415 | various | The request was not accepted |
+| 400 | `unsupported_parameter`, `unsupported_operation` | The route's provider cannot do this through Sanvaya |
+| 400 | `tool_state_unavailable`, `tool_turn_changed` | See [tool use](#tool-use-with-claude-and-gemini) |
 | 429 | `upstream_rate_limited` | The provider's rate limit. `Retry-After` is passed on |
 | other 4xx | `upstream_refused` | The provider refused the request. Its message is passed on, with its key removed |
 | 502 | `upstream_auth_error` | The provider refused **Sanvaya's** key or access |
@@ -206,5 +275,6 @@ provider's answer through. Request headers are not passed on.
 | 504 | `upstream_timeout` | The provider did not answer in time |
 
 If a stream fails after it starts, Sanvaya sends an error event with `upstream_stream_error` and
-no `[DONE]`. The OpenAI Python SDK raises it as an error. A stream that ends without `[DONE]`
-counts as failed, so a server that never sends it will not work.
+no `[DONE]`. The OpenAI Python SDK raises it as an error. A stream from an OpenAI-format provider
+that ends without `[DONE]` counts as failed, so a server that never sends it will not work. A
+Claude or Gemini stream counts as complete only if the provider says why the answer ended.
