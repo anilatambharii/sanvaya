@@ -43,20 +43,29 @@ def free_ports(count: int) -> list[int]:
     return ports
 
 
+NATIVE = {"claude": "anthropic", "gemini": "gemini"}
+
+
 def gateway_config(provider_url: str, **provider: Any) -> dict[str, Any]:
+    def entry(kind: str) -> dict[str, Any]:
+        key = {"env": "OPENAI_API_KEY"}
+        return {"type": kind, "base_url": provider_url, "api_key": key, **provider}
+
     return {
         "version": 0,
         "providers": {
-            "up": {
-                "type": "openai_compatible",
-                "base_url": provider_url,
-                "api_key": {"env": "OPENAI_API_KEY"},
-                **provider,
-            }
+            "up": entry("openai_compatible"),
+            **{alias: entry(kind) for alias, kind in NATIVE.items()},
         },
         "routes": [
-            {"model": alias, "targets": [{"provider": "up", "model": model}]}
-            for alias, model in MODELS.items()
+            *(
+                {"model": alias, "targets": [{"provider": "up", "model": model}]}
+                for alias, model in MODELS.items()
+            ),
+            *(
+                {"model": alias, "targets": [{"provider": alias, "model": f"{alias}-sim"}]}
+                for alias in NATIVE
+            ),
         ],
     }
 
@@ -100,7 +109,73 @@ def say(gateway: Gateway, model: str, **extra: Any) -> Any:
 
 
 def test_models(gateway: Gateway) -> None:
-    assert [model.id for model in gateway.client.models.list()] == list(MODELS)
+    assert [model.id for model in gateway.client.models.list()] == [*MODELS, *NATIVE]
+
+
+WEATHER: Any = {
+    "type": "function",
+    "function": {
+        "name": "weather",
+        "parameters": {"type": "object", "properties": {"city": {"type": "string"}}},
+    },
+}
+
+
+def run_tool_loop(gateway: Gateway, model: str, *, stream: bool) -> str:
+    """A whole tool conversation, written the way an application would write it."""
+    completions = gateway.client.chat.completions
+    messages: Any = [{"role": "user", "content": "weather in Pune?"}]
+    if stream:
+        with completions.stream(model=model, messages=messages, tools=[WEATHER]) as events:
+            first = events.get_final_completion().choices[0]
+        calls = first.message.tool_calls or []
+        sent_back: Any = {
+            "role": "assistant",
+            "content": first.message.content,
+            "tool_calls": [
+                {
+                    "id": c.id,
+                    "type": "function",
+                    "function": {"name": c.function.name, "arguments": c.function.arguments},
+                }
+                for c in calls
+            ],
+        }
+    else:
+        first = completions.create(model=model, messages=messages, tools=[WEATHER]).choices[0]
+        calls = first.message.tool_calls or []
+        sent_back = first.message.model_dump()  # nulls and all
+    assert first.finish_reason == "tool_calls"
+    messages += [sent_back]
+    messages += [{"role": "tool", "tool_call_id": c.id, "content": "31 C"} for c in calls]
+    answer = completions.create(model=model, messages=messages, tools=[WEATHER])
+    return answer.choices[0].message.content or ""
+
+
+@pytest.mark.parametrize("stream", [False, True], ids=["whole", "streamed"])
+@pytest.mark.parametrize("model", list(NATIVE))
+def test_tool_use_through_a_translating_adapter(gateway: Gateway, model: str, stream: bool) -> None:
+    # The simulated provider refuses the second request unless its own data comes back.
+    assert run_tool_loop(gateway, model, stream=stream) == "31 C"
+    assert all(CLIENT_KEY not in str(seen) for seen in gateway.seen.requests)
+
+
+@pytest.mark.parametrize("model", list(NATIVE))
+def test_plain_streams_through_a_translating_adapter(gateway: Gateway, model: str) -> None:
+    chunks = list(say(gateway, model, stream=True, stream_options={"include_usage": True}))
+    assert "".join(c.choices[0].delta.content or "" for c in chunks if c.choices) == "31 C"
+    assert chunks[-1].usage.total_tokens == 5
+
+
+def test_gemini_embeddings_as_the_sdk_asks_for_them(gateway: Gateway) -> None:
+    # The SDK asks for base64 unless told otherwise, and decodes it itself.
+    answer = gateway.client.embeddings.create(model="gemini", input=["a", "b"])
+    assert [item.embedding for item in answer.data] == [[0.5, -0.25], [0.5, -0.25]]
+
+
+def test_claude_embeddings_are_a_clear_error(gateway: Gateway) -> None:
+    with pytest.raises(openai.BadRequestError, match="does not offer an embeddings API"):
+        gateway.client.embeddings.create(model="claude", input="hi")
 
 
 def test_chat(gateway: Gateway) -> None:

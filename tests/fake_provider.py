@@ -14,6 +14,7 @@ import uvicorn
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from fake_native import add_native_routes
 from support import Certificates
 
 USAGE = {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}
@@ -88,6 +89,8 @@ def provider_app(seen: Seen) -> FastAPI:
             "data": [{"object": "embedding", "index": 0, "embedding": vector}],
             "usage": {"prompt_tokens": 1, "total_tokens": 1},
         }
+
+    add_native_routes(app, lambda *seen_request: seen.requests.append(seen_request))
 
     @app.post("/v1/elsewhere")
     async def elsewhere() -> Response:
