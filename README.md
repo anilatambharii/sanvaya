@@ -1,2 +1,99 @@
-# sanvaya
-Sanvaya: the neutral, open source control layer for every AI model. OpenAI-compatible gateway and agent harness with routing, budgets, caching, OpenTelemetry traces and an Agent Passport for every run. Bring your own keys. Built on Keelgate. By Ambharii Labs.
+# Sanvaya
+
+A self-hosted, open source control layer for AI models, by Ambharii Labs. Built on
+[Keelgate](https://github.com/anilatambharii/keelgate).
+
+> **Alpha, under development. It cannot call a model yet. Do not use it in production.**
+
+## What works today
+
+- `sanvaya check` validates the configuration and finds every secret without printing it.
+- `sanvaya up` starts a server with `GET /healthz` and `GET /v1/models`.
+- Client keys protect `/v1/models`.
+- **HTTPS:** the server can serve HTTPS itself (TLS 1.2 or later) or run behind a TLS proxy.
+  Plain HTTP is allowed on loopback only, or between a proxy and the server in proxy mode.
+- **Local unless approved:** listening beyond this machine, or in proxy mode, needs a client key,
+  one of those two TLS modes and an [approval](docs/CONFIG.md#exposure-approval) typed in a
+  terminal. Approvals expire and can be revoked. They guard against accidents. They do not stop a
+  program running as your user, and they do not control firewalls or tunnels.
+
+## Planned
+
+Everything in this list is **planned and not built**.
+
+For v0.1:
+
+- An OpenAI-compatible gateway: chat completions and embeddings, with your own provider keys
+- Adapters for OpenAI, Anthropic, Google Gemini and OpenAI-compatible servers
+- Routes with fallbacks, timeouts and retries
+- Cost tracking, budgets and an exact-match cache
+- OpenTelemetry traces
+- An Agent Passport: a record of what a run was allowed to do, what it knew and when, why it
+  stopped and whether it can be replayed
+- Agent runs through Keelgate, **in paper or simulation mode only**
+
+Later:
+
+- Self-healing actions
+- Online evals and a judge library
+- Compliance packs
+- IDE extensions
+- A dashboard
+- A managed cloud
+- Single sign-on and role-based access
+- A semantic cache
+- The OpenAI Responses API and the Anthropic Messages API for clients
+- A published container image
+- Signed exposure approvals
+- Managed shared memory
+- A guardrail pipeline for requests and answers
+- Token optimisation, with quality tests before anything changes what a model sees
+- Basic eval replay
+
+[PLAN.md](PLAN.md) has the design, the milestones and the checklist that must be met before v0.1 is
+announced.
+
+## Try it from source
+
+Sanvaya is not on PyPI. You need Python 3.11 or later and [uv](https://docs.astral.sh/uv/).
+
+```bash
+git clone https://github.com/anilatambharii/sanvaya.git
+cd sanvaya
+uv sync
+export OPENAI_API_KEY=placeholder   # nothing calls a provider yet
+uv run sanvaya check --config examples/sanvaya.yaml
+uv run sanvaya up --config examples/sanvaya.yaml
+```
+
+In another terminal:
+
+```bash
+curl http://127.0.0.1:8080/healthz
+curl http://127.0.0.1:8080/v1/models
+```
+
+The example listens on this machine only, over plain HTTP. To turn on HTTPS, see
+[docs/CONFIG.md](docs/CONFIG.md#https).
+
+## Development
+
+```bash
+uv sync
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy
+uv run pytest
+```
+
+The HTTPS tests need the `openssl` command. They create temporary certificates for each run.
+
+## Security
+
+See the [threat model](docs/THREAT_MODEL.md), which is incomplete and has not been independently
+reviewed. A private way to report vulnerabilities is planned before v0.1 is announced. Until then,
+please do not post exploit details in a public issue.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).

@@ -1,0 +1,104 @@
+"""The command line: ``up``, ``check`` and ``expose``."""
+
+import argparse
+import os
+from collections.abc import Sequence
+from pathlib import Path
+
+from sanvaya import __version__
+from sanvaya._brand import DEFAULT_CONFIG_FILENAME, PRODUCT_NAME, SLUG
+from sanvaya.cli import expose
+from sanvaya.cli.output import err, out
+from sanvaya.config import ConfigError, Settings, load_settings
+from sanvaya.exposure import ApprovalStore, ExposureError
+from sanvaya.gateway import base_url, build_server
+
+_EXPOSE_ACTIONS = (
+    ("approve", "approve access from beyond this machine (asks you in a terminal)"),
+    ("status", "show whether this configuration is approved"),
+    ("revoke", "withdraw the approval"),
+)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog=SLUG, description=f"{PRODUCT_NAME} command line.")
+    parser.add_argument("--version", action="version", version=f"{SLUG} {__version__}")
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, help_text in (
+        ("up", "start the server"),
+        ("check", "validate the configuration and secrets without printing them"),
+    ):
+        _add_config_option(commands.add_parser(name, help=help_text, description=help_text))
+    help_text = "manage approval for access from beyond this machine"
+    exposure = commands.add_parser("expose", help=help_text, description=help_text)
+    actions = exposure.add_subparsers(dest="action", required=True)
+    for name, help_text in _EXPOSE_ACTIONS:
+        _add_config_option(actions.add_parser(name, help=help_text, description=help_text))
+    return parser
+
+
+def _add_config_option(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--config",
+        type=Path,
+        default=Path(DEFAULT_CONFIG_FILENAME),
+        help="path to the configuration file (default: %(default)s)",
+    )
+
+
+def _report(settings: Settings, approvals: ApprovalStore) -> None:
+    config = settings.config
+    out(f"listen:      {base_url(settings)} (tls: {config.server.tls.mode.value})")
+    out(f"exposure:    {expose.describe_exposure(settings, approvals)}")
+    for name, provider in config.providers.items():
+        key = "found" if name in settings.provider_keys else "none configured"
+        out(f"provider:    {name} ({provider.type.value}), key: {key}")
+    for route in config.routes:
+        out(f"route:       {route.model}")
+    out(f"client keys: {len(settings.client_keys)}")
+    out("OK. Keys were not sent to any provider, so this does not show that they work.")
+
+
+def _up(settings: Settings, approvals: ApprovalStore) -> int:
+    try:
+        server = build_server(settings, approvals)
+        if server.exposure is not None:
+            approvals.record("server_started", server.exposure.approval)
+    except (ExposureError, OSError) as exc:
+        err(f"error: not approved to be reached beyond this machine: {exc}")
+        err(f"A person can approve it with: {SLUG} expose approve --config <your file>")
+        return 1
+    err(f"{PRODUCT_NAME} {__version__} (alpha) listening on {base_url(settings)}")
+    server.run()
+    if server.stop_reason is not None:
+        err(f"error: stopped: {server.stop_reason}")
+        return 1
+    return 0 if server.started else 1
+
+
+def _run(args: argparse.Namespace) -> int:
+    approvals = ApprovalStore.from_environment(os.environ, args.config)
+    if args.command == "expose" and args.action == "revoke":
+        return expose.revoke(approvals)  # works even when the configuration is broken
+    settings = load_settings(args.config, os.environ)
+    for warning in settings.warnings:
+        err(f"warning: {warning}")
+    if args.command == "check":
+        _report(settings, approvals)
+        return 0
+    if args.command == "expose":
+        action = expose.approve if args.action == "approve" else expose.status
+        return action(settings, approvals)
+    return _up(settings, approvals)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return _run(args)
+    except ConfigError as exc:
+        for problem in exc.problems:
+            err(f"error: {problem}")
+    except ExposureError as exc:
+        err(f"error: {exc}")
+    return 1

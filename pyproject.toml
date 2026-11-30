@@ -1,0 +1,128 @@
+[build-system]
+requires = ["hatchling>=1.32"]
+build-backend = "hatchling.build"
+
+[project]
+name = "sanvaya"
+version = "0.1.0.dev0"
+description = "A self-hosted, OpenAI-compatible control layer for AI models. Alpha, under development."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Ambharii Labs" }]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Typing :: Typed",
+]
+dependencies = [
+    "fastapi>=0.142.2,<1",
+    "pydantic>=2.13.5,<3",
+    "pyyaml>=6.0.3,<7",
+    "uvicorn>=0.54,<1",
+]
+
+[project.scripts]
+sanvaya = "sanvaya.cli:main"
+
+[project.urls]
+Repository = "https://github.com/anilatambharii/sanvaya"
+Issues = "https://github.com/anilatambharii/sanvaya/issues"
+
+[dependency-groups]
+dev = [
+    "detect-secrets>=1.5",
+    "httpx>=0.28.1,<1",
+    "jsonschema>=4.26",
+    "mypy>=2.4",
+    "pre-commit>=4.6",
+    "pytest>=9.1",
+    "pytest-cov>=7.1",
+    "ruff>=0.16",
+    "types-pyyaml>=6",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sanvaya"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/sanvaya", "tests", "schemas", "examples", "README.md", "LICENSE"]
+
+# --------------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+extend-exclude = ["*.md"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", "I", "N", "UP", "B", "A", "C4", "DTZ", "T20", "SIM", "TC", "PTH",
+    "RUF", "S", "ASYNC", "LOG", "G", "PL", "TRY", "ARG", "PGH", "ERA",
+]
+ignore = [
+    "ISC001",     # conflicts with the formatter
+    "TRY003",     # long messages outside exception classes: errors should be readable
+    "PLR0913",    # many arguments
+    "TRY300",     # a return inside try is fine when the try body is the work
+    "TRY301",     # raising inside try to reuse one except clause is deliberate
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests assert, hold dummy secrets and run the openssl binary.
+"tests/**" = [
+    "S101", "S104", "S105", "S106", "S310", "S603", "PLR2004", "PLR0917", "ARG",
+    "TC001", "TC002", "TC003",
+]
+
+[tool.ruff.lint.flake8-type-checking]
+# Pydantic evaluates field annotations at runtime, so they must stay real imports.
+runtime-evaluated-base-classes = ["pydantic.BaseModel", "sanvaya.config.models.StrictModel"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "parents"
+
+# -------------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.11"
+files = ["src"]
+strict = true
+warn_unreachable = true
+enable_error_code = ["redundant-expr", "truthy-bool", "ignore-without-code", "possibly-undefined"]
+pretty = true
+plugins = ["pydantic.mypy"]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
+# ------------------------------------------------------------------ pytest
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+pythonpath = ["tests"]
+addopts = [
+    "-ra",
+    "--strict-markers",
+    "--strict-config",
+    "--import-mode=importlib",
+    "--cov=sanvaya",
+    "--cov-report=term-missing",
+    "--cov-fail-under=85",
+]
+markers = ["live: calls real services and may cost money"]
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+source = ["src/sanvaya"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+exclude_also = ["if TYPE_CHECKING:", "if __name__ == .__main__.:"]

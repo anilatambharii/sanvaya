@@ -1,0 +1,16 @@
+# Keeps every default rule and adds one narrow exception.
+# The singular [allowlist] table is understood by every gitleaks 8.x.
+
+title = "sanvaya gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+# detect-secrets stores a SHA-1 of each reviewed finding in .secrets.baseline, which reads as a
+# key. Only a line of exactly that shape is exempt.
+description = "detect-secrets baseline hashes"
+regexTarget = "line"
+regexes = [
+    '''^\s*"hashed_secret": "[0-9a-f]{40}",?\s*$''',
+]

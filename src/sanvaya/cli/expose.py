@@ -1,0 +1,132 @@
+"""``expose approve``, ``expose status`` and ``expose revoke``.
+
+``approve`` asks its questions in a terminal. No flag, environment variable or configuration
+setting answers them or skips them.
+"""
+
+import getpass
+import re
+import sys
+from datetime import timedelta
+
+from sanvaya.cli.output import err, out
+from sanvaya.config import Settings
+from sanvaya.exposure import (
+    MAX_LIFETIME,
+    MAX_STATEMENT_LENGTH,
+    ApprovalStore,
+    Surface,
+    listen_address,
+    needs_approval,
+    new_approval,
+    surface_of,
+    utc_now,
+)
+
+LOCAL_ONLY = "This configuration only listens on this machine. No approval is needed."
+_DURATION = re.compile(r"([1-9]\d{0,3})([hd])")
+
+
+def os_user() -> str:
+    try:
+        return getpass.getuser()
+    except (OSError, KeyError):  # no user name in the environment or the password database
+        return "unknown"
+
+
+def parse_lifetime(text: str) -> timedelta | None:
+    """Read ``8h`` or ``30d``. Return None if it is not understood or is too long."""
+    match = _DURATION.fullmatch(text.strip())
+    if match is None:
+        return None
+    amount = int(match[1])
+    lifetime = timedelta(hours=amount) if match[2] == "h" else timedelta(days=amount)
+    return lifetime if lifetime <= MAX_LIFETIME else None
+
+
+def describe_exposure(settings: Settings, store: ApprovalStore) -> str:
+    """One line that says whether the server may run as configured."""
+    if not needs_approval(settings):
+        return "this machine only"
+    verdict = store.check(surface_of(settings), utc_now())
+    if verdict.approval is None or verdict.problem is not None:
+        return f"NOT approved ({verdict.problem}); 'up' will refuse to start"
+    approval = verdict.approval
+    return (
+        f"approved by {approval.approved_by} until {approval.expires_at.isoformat()} "
+        f"(id {approval.approval_id})"
+    )
+
+
+def status(settings: Settings, store: ApprovalStore) -> int:
+    """Exit with 0 if the server may start as configured, and with 1 if not."""
+    if not needs_approval(settings):
+        out(LOCAL_ONLY)
+        return 0
+    out(f"exposure: {describe_exposure(settings, store)}")
+    return 0 if store.check(surface_of(settings), utc_now()).problem is None else 1
+
+
+def revoke(store: ApprovalStore) -> int:
+    if store.revoke(os_user()):
+        out("Revoked. A running server that used this approval stops within a few seconds.")
+    else:
+        out("There was no approval to revoke.")
+    return 0
+
+
+def approve(settings: Settings, store: ApprovalStore) -> int:
+    if not needs_approval(settings):
+        out(LOCAL_ONLY)
+        return 0
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        err("error: a person must run this command in an interactive terminal")
+        return 1
+    surface = surface_of(settings)
+    _show(surface)
+    try:
+        return _ask_and_save(surface, store)
+    except (EOFError, KeyboardInterrupt):
+        err("\nNot approved.")
+        return 1
+
+
+def _show(surface: Surface) -> None:
+    out("You are about to allow this server to be reached beyond this machine.")
+    out("")
+    out(f"  machine:     {surface.machine}")
+    out(f"  listens on:  {listen_address(surface.host, surface.port)}")
+    out(f"  tls mode:    {surface.tls_mode}")
+    if surface.certificate_sha256 is not None:
+        out(f"  certificate: SHA-256 {surface.certificate_sha256}")
+    for key in surface.client_keys:
+        out(f"  client key:  {key.name} (team {key.team}), routes: {', '.join(key.routes)}")
+    out("")
+    out("Sanvaya cannot tell whether this address can be reached from the internet, and it")
+    out("does not see firewalls, tunnels, port forwards or proxies. Check them yourself.")
+    out("")
+
+
+def _ask_and_save(surface: Surface, store: ApprovalStore) -> int:
+    approved_by = input("Your name: ").strip()
+    reason = input("Reason: ").strip()
+    duration = input(f"Valid for (such as 8h or 30d, at most {MAX_LIFETIME.days}d): ")
+    lifetime = parse_lifetime(duration)
+    if not (approved_by and reason and lifetime):
+        err("Not approved: a name, a reason and a valid duration are all required.")
+        return 1
+    expected = listen_address(surface.host, surface.port)
+    if input(f"To approve, type the listen address ({expected}): ").strip() != expected:
+        err("Not approved.")
+        return 1
+    approval = new_approval(
+        surface,
+        approved_by=approved_by[:MAX_STATEMENT_LENGTH],
+        os_user=os_user(),
+        reason=reason[:MAX_STATEMENT_LENGTH],
+        now=utc_now(),
+        lifetime=lifetime,
+    )
+    store.save(approval)
+    out(f"Approved until {approval.expires_at.isoformat()} (id {approval.approval_id}).")
+    return 0
