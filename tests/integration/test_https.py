@@ -9,14 +9,13 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from http.client import RemoteDisconnected
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 from sanvaya.config import load_settings
 from sanvaya.config.settings import Settings
 from sanvaya.gateway import base_url, build_server
-from support import CLIENT_KEY, ENV, Certificates, WriteConfig, client_key_entry
+from support import CLIENT_KEY, ENV, Certificates, WriteConfig, client_key_entry, fetch
 
 
 @contextmanager
@@ -34,15 +33,6 @@ def running(settings: Settings) -> Iterator[str]:
     finally:
         server.should_exit = True
         thread.join(timeout=20)
-
-
-def fetch(url: str, context: ssl.SSLContext | None = None, **headers: str) -> tuple[int, Any]:
-    handlers: list[urllib.request.BaseHandler] = [urllib.request.ProxyHandler({})]
-    if context is not None:
-        handlers.append(urllib.request.HTTPSHandler(context=context))
-    request = urllib.request.Request(url, headers=headers)
-    with urllib.request.build_opener(*handlers).open(request, timeout=10) as response:
-        return response.status, response.headers
 
 
 def https_settings(

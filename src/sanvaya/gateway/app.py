@@ -11,6 +11,7 @@ from sanvaya import __version__
 from sanvaya._brand import PRODUCT_NAME, SLUG
 from sanvaya.config.network import host_from_header, is_loopback_host, is_loopback_origin
 from sanvaya.config.settings import ClientKey, Settings
+from sanvaya.exposure import ExposureError, ExposureGuard, needs_approval, surface_of
 from sanvaya.gateway.auth import authenticate
 from sanvaya.gateway.errors import AuthenticationError, error_response
 
@@ -31,11 +32,30 @@ class ModelList(BaseModel):
     data: list[ModelInfo]
 
 
-def create_app(settings: Settings) -> FastAPI:
+def create_app(settings: Settings, exposure: ExposureGuard | None = None) -> FastAPI:
+    """Build the application. Settings that reach beyond this machine need an ``exposure`` guard."""
+    if needs_approval(settings) and (exposure is None or exposure.surface != surface_of(settings)):
+        raise ExposureError("these settings reach beyond this machine and are not approved")
     # The interactive docs and OpenAPI routes would be unauthenticated, so they are off.
     app = FastAPI(
         title=PRODUCT_NAME, version=__version__, docs_url=None, redoc_url=None, openapi_url=None
     )
+
+    if exposure is not None:
+
+        @app.middleware("http")
+        async def refuse_without_approval(
+            request: Request, call_next: Callable[[Request], Awaitable[Response]]
+        ) -> Response:
+            # The server also stops. This covers requests that arrive while it does.
+            if exposure.problem() is not None:
+                return error_response(
+                    503,
+                    "This server is no longer approved to take requests.",
+                    error_type="server_error",
+                    code="exposure_not_approved",
+                )
+            return await call_next(request)
 
     if not settings.client_keys:
 

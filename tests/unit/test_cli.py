@@ -79,13 +79,16 @@ def test_up_runs_the_server(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     class FakeServer:
+        exposure = None
+        stop_reason = None
+
         def __init__(self) -> None:
             self.started = False
 
         def run(self) -> None:
             self.started = started
 
-    monkeypatch.setattr("sanvaya.cli.commands.build_server", lambda _: FakeServer())
+    monkeypatch.setattr("sanvaya.cli.commands.build_server", lambda *_: FakeServer())
     assert main(["up", "--config", str(write_config())]) == code
     output = capsys.readouterr()
     assert "listening on http://127.0.0.1:8080" in output.err

@@ -33,6 +33,7 @@ class Settings:
     client_keys: tuple[ClientKey, ...]
     provider_keys: Mapping[str, SecretStr]
     tls_context: ssl.SSLContext | None
+    certificate_sha256: str | None
     warnings: tuple[str, ...]
 
 
@@ -52,6 +53,7 @@ class _Resolver:
         self._problems: list[str] = []
         self._warnings: list[str] = []
         self._file_secrets: dict[str, SecretStr] = {}
+        self._certificate_sha256: str | None = None
 
     def resolve(self) -> Settings:
         self._read_secrets_file()
@@ -75,6 +77,7 @@ class _Resolver:
             client_keys=client_keys,
             provider_keys=provider_keys,
             tls_context=tls_context,
+            certificate_sha256=self._certificate_sha256,
             warnings=tuple(self._warnings),
         )
 
@@ -149,10 +152,12 @@ class _Resolver:
             return None
         self._warn_if_shared(key, "server.tls.key_file")
         try:
-            return server_context(cert, key)
+            context = server_context(cert, key)
         except TlsError as exc:
             self._problems.append(f"server.tls: {exc}")
             return None
+        self._certificate_sha256 = hashlib.sha256(cert.read_bytes()).hexdigest()
+        return context
 
     def _check_providers(self) -> None:
         for name, provider in self._config.providers.items():

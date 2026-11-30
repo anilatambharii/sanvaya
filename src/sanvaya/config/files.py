@@ -21,3 +21,10 @@ def is_readable_by_others(path: Path) -> bool:
     if os.name == "nt":
         return False
     return bool(path.stat().st_mode & (stat.S_IRGRP | stat.S_IROTH))
+
+
+def is_writable_by_others(path: Path) -> bool:
+    """Return True if group or other users can change the file. Not checked on Windows."""
+    if os.name == "nt":
+        return False
+    return bool(path.stat().st_mode & (stat.S_IWGRP | stat.S_IWOTH))

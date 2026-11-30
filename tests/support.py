@@ -1,5 +1,7 @@
 """Shared test data and types."""
 
+import ssl
+import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -35,3 +37,12 @@ def client_key_entry(**extra: Any) -> dict[str, Any]:
 
 
 WriteConfig = Callable[..., Path]
+
+
+def fetch(url: str, context: ssl.SSLContext | None = None, **headers: str) -> tuple[int, Any]:
+    handlers: list[urllib.request.BaseHandler] = [urllib.request.ProxyHandler({})]
+    if context is not None:
+        handlers.append(urllib.request.HTTPSHandler(context=context))
+    request = urllib.request.Request(url, headers=headers)
+    with urllib.request.build_opener(*handlers).open(request, timeout=10) as response:
+        return response.status, response.headers
