@@ -35,6 +35,8 @@ All recommendations below are approved.
 | D13 | May Sanvaya optimise automatically? | Measuring may be automatic, and so may provider prompt caching once tested. Anything else new that changes what the model sees, or which model answers, needs a person's approval before first use. Automatic rollback is allowed. Fallbacks and the exact cache are set up by the operator, which counts as approval. |
 | D14 | May memory hold personal data? | Not until erasure is designed (K15). Docs must say so wherever memory is offered. |
 | D15 | Is there an open way to test quality? | Yes. Basic eval replay is planned. Automatic optimisation depends on it. |
+| D16 | Where does the model data for Claude and Gemini tool use live? | **Settled 2026-11-30:** in the gateway's memory, separated by team, limited in size and expiring, and sent back unchanged. This limits tool use on those routes to one process; a restart or expiry ends an active tool conversation with a clear error. |
+| D17 | What output limit does Claude get when the client sends none? | **Settled 2026-11-30:** 16,000 tokens, configurable per provider (`default_max_tokens`). |
 
 ## 2. Architecture
 
@@ -110,7 +112,7 @@ This follows Keelgate: `src/` layout, hatchling, `uv`, `mypy --strict`, `ruff`, 
 |---|---|
 | `config/` | `sanvaya.yaml` models (Pydantic, unknown keys refused), loader, secret references |
 | `gateway/` | App factory, authentication, OpenAI-shaped schemas and errors, SSE, request pipeline |
-| `providers/` | `base.py` (protocol, normalised types and errors), `openai.py`, `anthropic.py`, `gemini.py`, `openai_compatible.py` |
+| `providers/` | `base.py` (protocol, normalised types and errors), `openai.py` (also OpenAI-compatible), `anthropic.py`, `gemini.py`, `chat_format.py` (what translated routes accept), `toolstate.py` |
 | `routing/` | Alias resolution, attempt plan, timeouts, retries with backoff and jitter, fallback |
 | `budgets/` | Price table, token and cost accounting, reserve/settle, soft and hard limits |
 | `cache/` | Canonical request key, TTL, exact-match lookup |
@@ -345,6 +347,28 @@ Each milestone is one branch and one pull request, which I do not merge. It is d
 Tests use mocked providers, so they show conformance to my reading of each provider's wire format,
 not to the live services. Opt-in live smoke tests will exist. Until someone runs them with real
 keys, the docs will say live providers are unverified.
+
+**M2 status (2026-11-30).** Built: the provider interface, all four adapter types, chat (both
+modes) and embeddings (an unsupported-operation error for Anthropic, per D4). The M2 acceptance
+tests pass with **simulated** providers. No live provider has been tested. What the build settled:
+
+- Tool use needs model data that Chat Completions has no standard field for: Claude's thinking
+  blocks ([thinking](https://platform.claude.com/docs/en/build-with-claude/thinking)) and Gemini's
+  thought signatures
+  ([thought signatures](https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures);
+  checked through search results of this page, not by reading it directly). See D16.
+- A Claude thinking block is also tied to the conversation before it. So only the current tool
+  conversation is replayed from the kept turns; all older thinking is left out together, which the
+  check allows. This follows Anthropic's reference material and is **not tested live**.
+- Anthropic API version `2026-10-21` rejects `temperature`, `top_p` and `top_k`
+  ([migration guide](https://platform.claude.com/docs/en/api/migration-2026-10-21)). Under the
+  rule in section 2, such a request gets a 400. The "common sampling fields" there reach Gemini
+  and OpenAI-format providers only.
+- D4 is confirmed: "Anthropic does not offer its own embedding model"
+  ([embeddings](https://platform.claude.com/docs/en/build-with-claude/embeddings)).
+- Google labels `generateContent` legacy and has a newer Interactions API. Search results of its
+  documentation say `generateContent` remains fully supported. Using the Interactions API is not
+  planned yet.
 
 **Local limits:** this machine has Python 3.11.0 and `uv`, but no Docker, OPA or `make` on the path.
 Collector, Jaeger and Postgres checks can only run in CI unless you install Docker.

@@ -27,6 +27,15 @@ providers:
     type: openai
     api_key: {env: OPENAI_API_KEY}
 
+  # Claude and Gemini routes support part of the OpenAI format. See docs/CONFIG.md.
+  # claude:
+  #   type: anthropic
+  #   api_key: {env: ANTHROPIC_API_KEY}
+  #   default_max_tokens: 16000   # used when a request sets no limit
+  # gemini:
+  #   type: gemini
+  #   api_key: {env: GEMINI_API_KEY}
+
   # A model server on this machine, such as vLLM, Ollama or LM Studio.
   # local:
   #   type: openai_compatible

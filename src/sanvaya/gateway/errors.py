@@ -6,8 +6,11 @@ from fastapi.responses import JSONResponse
 def error_response(
     status: int, message: str, *, error_type: str, code: str, headers: dict[str, str] | None = None
 ) -> JSONResponse:
-    body = {"error": {"message": message, "type": error_type, "param": None, "code": code}}
-    return JSONResponse(body, status_code=status, headers=headers)
+    return JSONResponse(error_body(message, error_type, code), status, headers=headers)
+
+
+def error_body(message: str, error_type: str, code: str) -> dict[str, object]:
+    return {"error": {"message": message, "type": error_type, "param": None, "code": code}}
 
 
 class AuthenticationError(Exception):

@@ -1,13 +1,16 @@
 # Threat model
 
-**Status: incomplete.** It covers what is built through milestone M1. It is updated whenever a
+**Status: incomplete.** It covers what is built through milestone M2. It is updated whenever a
 milestone adds a way to attack Sanvaya. It has **not** had an independent review.
 
 ## What is built
 
 Configuration loading, secret resolution, client authentication, TLS for incoming connections,
-exposure approval, `GET /healthz` and `GET /v1/models`. Sanvaya does not yet call any provider.
-The only things it stores are exposure approvals and their log.
+exposure approval, `GET /healthz`, `GET /v1/models`, chat completions and embeddings for
+OpenAI, OpenAI-compatible, Anthropic and Gemini providers. On disk, Sanvaya stores only exposure
+approvals and their log. It does not log prompts or answers. For Claude and Gemini routes it keeps
+each turn that asks for tools **in memory** for a while, including the model's text, its tool call
+arguments and its reasoning data.
 
 ## What we protect
 
@@ -18,8 +21,9 @@ The only things it stores are exposure approvals and their log.
 | TLS private key | It lets someone pose as this server |
 | Configuration file | It decides where provider keys are sent |
 | Exposure approval | It decides whether others can reach the server |
+| Kept tool turns | They can hold personal or secret data from a conversation |
 
-Prompts, answers, budgets, caches, traces, Agent Passports and agent actions are not handled yet.
+Budgets, caches, traces, Agent Passports and agent actions are not handled yet.
 
 ## Who we trust
 
@@ -27,6 +31,8 @@ Prompts, answers, budgets, caches, traces, Agent Passports and agent actions are
   environment, the host and its administrators, a reverse proxy in `proxy` mode, and **every
   program that runs as the same user**, because it could write an exposure approval.
 - **Not trusted:** the network, anyone without a valid client key, and web pages.
+- **Partly trusted:** providers. They see prompts and answers. Sanvaya limits what a bad or
+  broken one can do to it, but does not check what an answer says.
 
 **Anyone who can edit the configuration can send provider keys to a server of their choice**, by
 changing `base_url`. Review changes to it as you would review code.
@@ -44,15 +50,22 @@ changing `base_url`. Review changes to it as you would review code.
 | T7 | Secrets leak through errors or output | The file holds references only. Errors do not repeat file contents or values. Secrets are hidden when printed in code. Tests plant fake secrets and look for them | An environment variable name or a settings key you type can appear in an error. A secret typed in either place could be shown |
 | T8 | Secrets leak through logs | The HTTP access log is off | Error logs from libraries are not filtered |
 | T9 | Secret or key files are committed or shared | Files inside a Git repository are refused. On Linux and macOS, `check` warns if others can read them | Only a `.git` folder or file above the path is detected. Windows permissions are not checked |
-| T10 | Provider traffic is read or changed | `https://` is required unless the host is loopback, with one explicit exception for self-hosted servers. No setting disables certificate checks | **Not yet exercised:** provider calls are planned for M2, which must also refuse redirects and apply `ca_bundle` |
+| T10 | Provider traffic is read, changed or redirected | `https://` is required unless the host is loopback, with one explicit exception for self-hosted servers. Certificates are always verified, redirects are not followed, and proxy variables and netrc are ignored. Tests cover an untrusted certificate and a redirect | Tested against simulated providers only |
 | T11 | Forged proxy headers | Forwarded headers are ignored | The server does not record real client addresses behind a proxy |
-| T12 | Denial of service | None specific | No request size, connection or rate limits |
+| T12 | Denial of service | Request bodies are limited, read only after the client key is checked. One streamed event from a provider is limited to 10 MiB. A client that leaves a stream closes the provider's connection | No rate, connection or concurrency limits. Slow requests are not cut off. A non-streamed provider answer has no size limit. A stream can run as long as data keeps arriving |
 | T13 | A bad or altered dependency | Versions and hashes are locked in `uv.lock`; CI installs from the lock | Dependencies are not independently audited. Release SBOM is planned |
 | T14 | A configuration change opens the server to others without anyone deciding to | Any non-loopback host, and `proxy` mode, need an approval tied to what becomes reachable, with an expiry of at most 90 days. A running server stops when it expires or is revoked | Changes to provider settings, route targets or client key values do not need a new approval |
 | T15 | An approval is forged or reused | It must be typed in a terminal, is kept outside Git repositories, is tied to the machine name and configuration path, and is checked for edits that break it. On Linux and macOS, a file others can change is refused | **A program running as the same user can forge it.** The file is not signed. Signed approvals are planned. Windows permissions are not checked. The log can be edited |
 | T16 | The server is published by something Sanvaya cannot see | `approve` says so | Firewalls, tunnels, port forwards, proxies in front of a loopback server and container port publishing are outside its view |
+| T17 | A client gets the provider key, or sends its own key to the provider | Client headers are not passed on. Errors for a refused provider key are replaced. The key is removed from other provider error messages | A provider that returns the key in a **successful** answer, or altered in an error, is not detected |
+| T18 | A client uses a model it should not | A key's route list is checked, and a refused route looks like one that does not exist | For OpenAI-format providers every other field passes through, so a client can use any feature of that model, including provider-side tools that cost money or reach the web |
+| T19 | A web page sends a request through someone's browser | Requests must be `application/json`, plus the key or the `Host` and `Origin` checks | |
+| T20 | One team reads or uses another's kept tool turn | Kept turns are separated by team, provider and model, and found by their tool call ids. A turn is used only if the client's text and calls match it | Keys of the same team share them. With no client keys, all local users share them |
+| T21 | Kept tool turns leak from memory | Sanvaya keeps them in memory and does not write them to disk or log them. They expire after their last use and each team has a size limit | Not encrypted in memory. A memory dump, swap file or debugger could expose them. Expired data stays until tool data is next stored or looked up. Memory is not securely erased |
+| T22 | One team pushes out another's tool turns, or fills memory | The size limit is per team, and a team only evicts its own data | A busy team can interrupt its own conversations. Total memory grows with the number of teams. The limit counts stored content, not Python's overhead |
+| T23 | A translated request means something different from what the client sent | Only a listed set of fields is accepted, and others are refused. A changed tool turn is refused rather than replaced. A configured model name is encoded so that it cannot change the address called | Tested against simulated providers only |
 
 ## Not covered yet
 
-Provider calls, prompt and answer privacy, routing, budgets, caching, telemetry, Agent Passports,
+Guardrails on prompts and answers, routing, budgets, caching, telemetry, Agent Passports,
 the database and agent tools. Each is added here in the milestone that builds it.
