@@ -4,8 +4,8 @@ Sanvaya reads one file, `sanvaya.yaml`. Start from [the example](../examples/san
 file describes shape and types in [a JSON Schema](../schemas/sanvaya_config.v0.json). Rules that
 involve several fields are checked only by `sanvaya check`.
 
-This page covers what is built. Budgets, caching, fallbacks, retries, telemetry and agents are
-**planned** and have no settings yet. Unknown settings are refused.
+This page covers what is built. Budgets, caching, telemetry and agents are **planned** and have no
+settings yet. Unknown settings are refused.
 
 ```bash
 sanvaya check --config sanvaya.yaml
@@ -183,11 +183,13 @@ There is no setting that turns off certificate checks.
 **How calls are made.** Redirects are not followed. `HTTP_PROXY`, `HTTPS_PROXY` and similar
 variables, netrc files and `SSL_CERT_FILE` are ignored, so Sanvaya cannot yet work through an
 outbound HTTP proxy. Use `ca_bundle` for a private certificate authority. Sanvaya gives up after
-10 seconds without a connection, or 600 seconds without data. These times are fixed for now.
+10 seconds without a connection, and drops a stream that sends nothing at all for 600 seconds.
+These two times are fixed. Other time limits are set [per route](#routes).
 
 ## `routes`
 
-The model names that clients ask for. `GET /v1/models` lists them.
+The model names that clients ask for. `GET /v1/models` lists them. A name is your own alias: you
+can change the provider or model behind it without changing your applications.
 
 ```yaml
 routes:
@@ -197,7 +199,69 @@ routes:
         model: replace-with-a-model-name
 ```
 
-Only the **first** target is used today. Fallback to the others is **planned** (milestone M3).
+| Setting | Default | Meaning |
+|---|---|---|
+| `targets` | required | Providers and models, tried in this order. Listing more than one turns on fallback |
+| `retries` | `1` | Extra attempts for **each** target, from 0 to 5 |
+| `timeout_seconds` | `600` | Longest one attempt may take: the whole answer, or for a stream, its first data. Up to 3600 |
+| `total_timeout_seconds` | `900` | Longest all attempts and waits may take before an answer starts. Up to 7200 |
+
+```yaml
+routes:
+  - model: default
+    targets:
+      - {provider: openai, model: replace-with-a-model-name}
+      - {provider: claude, model: replace-with-a-model-name}
+    retries: 1
+    timeout_seconds: 60
+```
+
+With the defaults, a target that hangs holds a request for 10 minutes before the next one is
+tried. Set a lower `timeout_seconds` for faster fallback, but not lower than your slowest normal
+answer.
+
+### Retries and fallback
+
+**Only failures that may pass are retried or sent to the next target:** timeouts, connection
+problems, HTTP 408, 429 and 5xx, and the same inside a stream before its first data. Everything
+else is returned at once, including a refused provider key (401, 403), other 4xx errors, redirects
+and answers Sanvaya cannot read. That holds for a fallback target too.
+
+- **Waiting.** Before retrying the same target, Sanvaya waits a random time up to 0.5 seconds,
+  doubling with each retry, up to 8 seconds. It never waits less than the provider's
+  `Retry-After`. If that asks for more than 20 seconds, the target is not retried. Moving to the
+  next target needs no wait.
+- **Streams** can be retried or fall back only **before the first data reaches your client**.
+  After that, a failure ends the stream with an error.
+- **A target that cannot take the request** (for example Claude with `temperature`) is passed over
+  when it is a fallback. If it is the **first** target, you get its 400.
+- **If everything fails,** you get the last error from a provider.
+- **Embeddings** fall back only to targets with the **same `model` name** as the first one.
+  Vectors from different models cannot be compared, so mixing them would spoil a search index
+  without any error.
+- **Tool conversations stay put.** Sanvaya notes which target asked for a tool call and sends the
+  next step there, even if it was a fallback. A Claude or Gemini tool conversation has **no
+  fallback**, because another model would not have its data. One on an OpenAI-format target may
+  fall back to another OpenAI-format target. The note is kept in memory like
+  [tool data](#tool-use-with-claude-and-gemini). After a restart or expiry, a route that mixes
+  providers may continue an OpenAI-format tool conversation on a different model.
+
+**What this costs you.**
+
+- **Data goes to every provider you list.** A fallback sends the same prompt to the next one.
+  List only providers that may receive it.
+- **You can be billed more than once.** A provider may have done the work before a timeout or a
+  lost connection.
+- **A fallback can answer differently.** The `model` field of an answer usually shows which model
+  replied.
+- **Retries add up.** The OpenAI Python SDK retries twice by default. With Sanvaya's retries on
+  top, one call can reach providers many times. Consider `max_retries=0` in your client.
+- **A client that disconnects** stops further attempts. A non-streamed call already in progress
+  carries on until it ends or times out.
+
+Each failed attempt is written to the server's standard error with the route, provider, model,
+error code, status and duration. It never includes prompts, answers or keys. Traces and Agent
+Passports that record attempts are **planned** (milestone M5).
 
 ## Requests and errors
 
@@ -273,6 +337,7 @@ it. Know these limits:
 | 502 | `upstream_auth_error` | The provider refused **Sanvaya's** key or access |
 | 502 | `upstream_error`, `upstream_connection_error`, `upstream_bad_response` | The provider failed, could not be reached, or gave an unusable answer or a redirect |
 | 504 | `upstream_timeout` | The provider did not answer in time |
+| 408 | `upstream_timeout` | The provider gave up waiting for the request |
 
 If a stream fails after it starts, Sanvaya sends an error event with `upstream_stream_error` and
 no `[DONE]`. The OpenAI Python SDK raises it as an error. A stream from an OpenAI-format provider

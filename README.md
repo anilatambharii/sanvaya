@@ -11,7 +11,10 @@ A self-hosted, open source control layer for AI models, by Ambharii Labs. Built 
 - `sanvaya up` starts a server with `GET /healthz` and `GET /v1/models`.
 - **Chat completions (with and without streaming) and embeddings** for OpenAI,
   OpenAI-compatible servers, Anthropic and Google Gemini, with your own provider keys. Tested with
-  the OpenAI Python SDK against **simulated** providers. A route uses its first target only.
+  the OpenAI Python SDK against **simulated** providers.
+- **Model aliases with retries, fallback and time limits.** Only failures that may pass are
+  retried. A fallback sends your prompt to the next provider, and retries can be billed
+  twice. See [retries and fallback](docs/CONFIG.md#retries-and-fallback).
 - Claude and Gemini routes support
   [part of the OpenAI format](docs/CONFIG.md#claude-and-gemini-routes), mainly text and function
   tools. Anthropic has no embeddings API. For
@@ -31,7 +34,6 @@ Everything in this list is **planned and not built**.
 
 For v0.1:
 
-- Routes with fallbacks, timeouts and retries
 - Cost tracking, budgets and an exact-match cache
 - OpenTelemetry traces
 - An Agent Passport: a record of what a run was allowed to do, what it knew and when, why it

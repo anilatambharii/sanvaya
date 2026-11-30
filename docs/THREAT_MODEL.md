@@ -1,6 +1,6 @@
 # Threat model
 
-**Status: incomplete.** It covers what is built through milestone M2. It is updated whenever a
+**Status: incomplete.** It covers what is built through milestone M3. It is updated whenever a
 milestone adds a way to attack Sanvaya. It has **not** had an independent review.
 
 ## What is built
@@ -52,7 +52,7 @@ changing `base_url`. Review changes to it as you would review code.
 | T9 | Secret or key files are committed or shared | Files inside a Git repository are refused. On Linux and macOS, `check` warns if others can read them | Only a `.git` folder or file above the path is detected. Windows permissions are not checked |
 | T10 | Provider traffic is read, changed or redirected | `https://` is required unless the host is loopback, with one explicit exception for self-hosted servers. Certificates are always verified, redirects are not followed, and proxy variables and netrc are ignored. Tests cover an untrusted certificate and a redirect | Tested against simulated providers only |
 | T11 | Forged proxy headers | Forwarded headers are ignored | The server does not record real client addresses behind a proxy |
-| T12 | Denial of service | Request bodies are limited, read only after the client key is checked. One streamed event from a provider is limited to 10 MiB. A client that leaves a stream closes the provider's connection | No rate, connection or concurrency limits. Slow requests are not cut off. A non-streamed provider answer has no size limit. A stream can run as long as data keeps arriving |
+| T12 | Denial of service | Request bodies are limited, read only after the client key is checked. One streamed event from a provider is limited to 10 MiB. A client that leaves a stream closes the provider's connection | No rate, connection or concurrency limits. Slow requests from clients are not cut off. A non-streamed provider answer has no size limit. A stream can run as long as data keeps arriving |
 | T13 | A bad or altered dependency | Versions and hashes are locked in `uv.lock`; CI installs from the lock | Dependencies are not independently audited. Release SBOM is planned |
 | T14 | A configuration change opens the server to others without anyone deciding to | Any non-loopback host, and `proxy` mode, need an approval tied to what becomes reachable, with an expiry of at most 90 days. A running server stops when it expires or is revoked | Changes to provider settings, route targets or client key values do not need a new approval |
 | T15 | An approval is forged or reused | It must be typed in a terminal, is kept outside Git repositories, is tied to the machine name and configuration path, and is checked for edits that break it. On Linux and macOS, a file others can change is refused | **A program running as the same user can forge it.** The file is not signed. Signed approvals are planned. Windows permissions are not checked. The log can be edited |
@@ -64,8 +64,10 @@ changing `base_url`. Review changes to it as you would review code.
 | T21 | Kept tool turns leak from memory | Sanvaya keeps them in memory and does not write them to disk or log them. They expire after their last use and each team has a size limit | Not encrypted in memory. A memory dump, swap file or debugger could expose them. Expired data stays until tool data is next stored or looked up. Memory is not securely erased |
 | T22 | One team pushes out another's tool turns, or fills memory | The size limit is per team, and a team only evicts its own data | A busy team can interrupt its own conversations. Total memory grows with the number of teams. The limit counts stored content, not Python's overhead |
 | T23 | A translated request means something different from what the client sent | Only a listed set of fields is accepted, and others are refused. A changed tool turn is refused rather than replaced. A configured model name is encoded so that it cannot change the address called | Tested against simulated providers only |
+| T24 | A prompt reaches a provider that should not see it | Fallback goes only to targets the operator listed for that route. Embeddings and Claude or Gemini tool conversations are limited further | Sanvaya has no rule about which data may go to which provider. Anyone who can edit routes can add one |
+| T25 | Retries multiply cost or load on a failing provider | Only failures that may pass are retried, at most 5 times per target, within a total time. Waits grow, are spread at random and honour `Retry-After`. No new attempt starts for a client that has gone | No budget, circuit breaker or shared back-off between requests. Client retries multiply Sanvaya's. A timed-out call may still be billed |
 
 ## Not covered yet
 
-Guardrails on prompts and answers, routing, budgets, caching, telemetry, Agent Passports,
-the database and agent tools. Each is added here in the milestone that builds it.
+Guardrails on prompts and answers, budgets, caching, telemetry, Agent Passports, the database and
+agent tools. Each is added here in the milestone that builds it.
