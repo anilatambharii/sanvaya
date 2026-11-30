@@ -9,10 +9,11 @@ from typing import Any
 
 import httpx
 
-from sanvaya.providers.base import JsonObject
-from sanvaya.providers.errors import ProviderError
+from sanvaya.providers.chat_format import JsonObject
+from sanvaya.providers.errors import broken_stream
 from sanvaya.providers.http import UpstreamHttp
 from sanvaya.providers.sse import SseError, event_data
+from sanvaya.providers.toolstate import TurnMemory
 
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 DONE = "[DONE]"
@@ -23,12 +24,21 @@ class OpenAIProvider:
         self._upstream = upstream
         self._client = client
 
-    async def chat(self, request: Mapping[str, Any], model: str) -> JsonObject:
+    # ``memory`` is not needed: what a tool conversation needs is in the messages themselves.
+    async def chat(
+        self,
+        request: Mapping[str, Any],
+        model: str,
+        memory: TurnMemory,  # noqa: ARG002
+    ) -> JsonObject:
         return await self._upstream.post_json("/chat/completions", {**request, "model": model})
 
     @asynccontextmanager
     async def chat_stream(
-        self, request: Mapping[str, Any], model: str
+        self,
+        request: Mapping[str, Any],
+        model: str,
+        memory: TurnMemory,  # noqa: ARG002
     ) -> AsyncIterator[AsyncIterator[str]]:
         body = {**request, "model": model}
         async with self._upstream.stream("/chat/completions", body) as response:
@@ -48,13 +58,5 @@ async def _events(response: httpx.Response) -> AsyncIterator[str]:
             if data == DONE:
                 return
     except (SseError, httpx.HTTPError):
-        raise _broken_stream() from None
-    raise _broken_stream()  # the stream ended without saying it was complete
-
-
-def _broken_stream() -> ProviderError:
-    return ProviderError(
-        502,
-        "The provider's stream ended before the answer was complete.",
-        code="upstream_stream_error",
-    )
+        raise broken_stream() from None
+    raise broken_stream()  # the stream ended without saying it was complete

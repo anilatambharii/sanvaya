@@ -125,11 +125,6 @@ def test_a_route_outside_the_keys_list_looks_unknown(write_config: WriteConfig) 
     assert asyncio.run(send("smart")).status_code == 200
 
 
-def test_unbuilt_provider_types_are_refused(write_config: WriteConfig) -> None:
-    providers = {"openai": {"type": "anthropic", "api_key": {"env": "OPENAI_API_KEY"}}}
-    assert error(post(write_config, providers=providers)) == (400, "provider_not_supported")
-
-
 @pytest.mark.parametrize(
     ("body", "code"),
     [

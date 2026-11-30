@@ -17,7 +17,7 @@ from sanvaya.gateway.auth import authenticate
 from sanvaya.gateway.body import RequestError, read_json_object
 from sanvaya.gateway.errors import AuthenticationError, error_response
 from sanvaya.gateway.inference import Inference
-from sanvaya.providers import ProviderError, TransportFactory, build_providers
+from sanvaya.providers import ProviderError, ToolStateStore, TransportFactory, build_providers
 
 
 class Health(BaseModel):
@@ -65,7 +65,11 @@ def create_app(
         openapi_url=None,
         lifespan=lifespan,
     )
-    inference = Inference(settings, providers)
+    held = settings.config.server.tool_state
+    tool_state = ToolStateStore(
+        ttl_seconds=held.ttl_seconds, max_bytes_per_team=held.max_bytes_per_team
+    )
+    inference = Inference(settings, providers, tool_state)
     limit = settings.config.server.max_request_bytes
 
     if exposure is not None:

@@ -18,7 +18,7 @@ from sanvaya.gateway.body import (
     wants_stream,
 )
 from sanvaya.gateway.errors import error_body
-from sanvaya.providers import Provider, ProviderError
+from sanvaya.providers import Provider, ProviderError, ToolStateStore, TurnMemory
 
 if TYPE_CHECKING:
     from sanvaya.config.models import RouteConfig
@@ -28,14 +28,18 @@ if TYPE_CHECKING:
 class Target:
     provider: Provider
     model: str
+    memory: TurnMemory
 
 
 class Inference:
     """Send a client's request to the provider behind the route it names."""
 
-    def __init__(self, settings: Settings, providers: Mapping[str, Provider]) -> None:
+    def __init__(
+        self, settings: Settings, providers: Mapping[str, Provider], tool_state: ToolStateStore
+    ) -> None:
         self._routes: Mapping[str, RouteConfig] = {r.model: r for r in settings.config.routes}
         self._providers = providers
+        self._tool_state = tool_state
 
     def target(self, body: dict[str, Any], key: ClientKey | None) -> Target:
         model = require_model(body)
@@ -47,22 +51,18 @@ class Inference:
             raise RequestError(404, "No such model for this key.", code="model_not_found")
         # Fallback to further targets arrives with routing (milestone M3).
         first = route.targets[0]
-        provider = self._providers.get(first.provider)
-        if provider is None:
-            raise RequestError(
-                400,
-                "This model uses a provider type that is not supported yet.",
-                code="provider_not_supported",
-            )
-        return Target(provider, first.model)
+        memory = TurnMemory(
+            self._tool_state, None if key is None else key.team, first.provider, first.model
+        )
+        return Target(self._providers[first.provider], first.model, memory)
 
     async def chat(self, body: dict[str, Any], key: ClientKey | None) -> Response:
         require_messages(body)
         stream = wants_stream(body)
         target = self.target(body, key)
         if not stream:
-            return JSONResponse(await target.provider.chat(body, target.model))
-        return await _stream(target.provider.chat_stream(body, target.model))
+            return JSONResponse(await target.provider.chat(body, target.model, target.memory))
+        return await _stream(target.provider.chat_stream(body, target.model, target.memory))
 
     async def embeddings(self, body: dict[str, Any], key: ClientKey | None) -> Response:
         require_input(body)

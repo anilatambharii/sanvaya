@@ -89,6 +89,19 @@
           "default": null,
           "title": "Ca Bundle"
         },
+        "default_max_tokens": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Default Max Tokens"
+        },
         "type": {
           "$ref": "#/$defs/ProviderType"
         }
@@ -200,6 +213,13 @@
             "key_file": null,
             "mode": "off"
           }
+        },
+        "tool_state": {
+          "$ref": "#/$defs/ToolStateConfig",
+          "default": {
+            "max_bytes_per_team": 16777216,
+            "ttl_seconds": 3600
+          }
         }
       },
       "title": "ServerConfig",
@@ -273,6 +293,28 @@
       ],
       "title": "TlsMode",
       "type": "string"
+    },
+    "ToolStateConfig": {
+      "additionalProperties": false,
+      "description": "Limits on the model data kept in memory so that Claude and Gemini tool use works.",
+      "properties": {
+        "max_bytes_per_team": {
+          "default": 16777216,
+          "maximum": 1073741824,
+          "minimum": 1048576,
+          "title": "Max Bytes Per Team",
+          "type": "integer"
+        },
+        "ttl_seconds": {
+          "default": 3600,
+          "maximum": 86400,
+          "minimum": 60,
+          "title": "Ttl Seconds",
+          "type": "integer"
+        }
+      },
+      "title": "ToolStateConfig",
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -327,6 +369,10 @@
           "cert_file": null,
           "key_file": null,
           "mode": "off"
+        },
+        "tool_state": {
+          "max_bytes_per_team": 16777216,
+          "ttl_seconds": 3600
         }
       }
     },

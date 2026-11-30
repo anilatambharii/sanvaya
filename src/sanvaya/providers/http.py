@@ -10,7 +10,7 @@ from pydantic import SecretStr
 
 from sanvaya import __version__
 from sanvaya._brand import SLUG
-from sanvaya.providers.errors import ProviderError
+from sanvaya.providers.errors import ProviderError, bad_answer
 
 # Configurable timeouts arrive with routing (milestone M3).
 TIMEOUT = httpx.Timeout(600.0, connect=10.0)
@@ -57,16 +57,16 @@ class UpstreamHttp:
                 await response.aread()
                 answer = response.json()
             except ValueError:
-                raise _bad_answer("The provider's answer is not valid JSON.") from None
+                raise bad_answer("The provider's answer is not valid JSON.") from None
         if not isinstance(answer, dict):
-            raise _bad_answer("The provider's answer is not a JSON object.")
+            raise bad_answer("The provider's answer is not a JSON object.")
         return answer
 
     @asynccontextmanager
     async def stream(self, path: str, body: Mapping[str, Any]) -> AsyncIterator[httpx.Response]:
         async with self._open(path, body) as response:
             if "text/event-stream" not in response.headers.get("content-type", ""):
-                raise _bad_answer("The provider did not answer with an event stream.")
+                raise bad_answer("The provider did not answer with an event stream.")
             yield response
 
     @asynccontextmanager
@@ -94,7 +94,7 @@ class UpstreamHttp:
     def _refusal(self, response: httpx.Response) -> ProviderError:
         status = response.status_code
         if 300 <= status < 400:  # noqa: PLR2004
-            return _bad_answer("The provider answered with a redirect, which is not followed.")
+            return bad_answer("The provider answered with a redirect, which is not followed.")
         if status in (401, 403):
             # The client's key is fine: the gateway's provider key or its access is not.
             return ProviderError(
@@ -132,7 +132,3 @@ class UpstreamHttp:
         if self._secret is not None:
             message = message.replace(self._secret.get_secret_value(), "[provider key]")
         return message[:MAX_UPSTREAM_MESSAGE]
-
-
-def _bad_answer(message: str) -> ProviderError:
-    return ProviderError(502, message, code="upstream_bad_response")

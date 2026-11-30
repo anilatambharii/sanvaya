@@ -33,18 +33,6 @@ def test_check_reports_without_printing_keys(
     assert_no_secrets(output.out + output.err)
 
 
-def test_check_names_providers_that_cannot_be_called_yet(
-    env: None, write_config: WriteConfig, capsys: pytest.CaptureFixture[str]
-) -> None:
-    provider = {"type": "gemini", "api_key": {"env": "OPENAI_API_KEY"}}
-    routes = [{"model": "m", "targets": [{"provider": "g", "model": "x"}]}]
-    assert (
-        main(["check", "--config", str(write_config(providers={"g": provider}, routes=routes))])
-        == 0
-    )
-    assert "(adapter not built yet)" in capsys.readouterr().out
-
-
 def test_check_reports_a_provider_without_a_key(
     write_config: WriteConfig, capsys: pytest.CaptureFixture[str]
 ) -> None:

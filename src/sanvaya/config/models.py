@@ -70,11 +70,21 @@ class TlsConfig(StrictModel):
         return self
 
 
+class ToolStateConfig(StrictModel):
+    """Limits on the model data kept in memory so that Claude and Gemini tool use works."""
+
+    ttl_seconds: Annotated[int, Field(ge=60, le=24 * 60 * 60)] = 60 * 60
+    max_bytes_per_team: Annotated[int, Field(ge=1024 * 1024, le=1024 * 1024 * 1024)] = (
+        16 * 1024 * 1024
+    )
+
+
 class ServerConfig(StrictModel):
     host: Annotated[str, Field(pattern=r"^[A-Za-z0-9_.:-]+$")] = "127.0.0.1"
     port: Annotated[int, Field(ge=1, le=65535)] = 8080
     max_request_bytes: Annotated[int, Field(ge=1024, le=100 * 1024 * 1024)] = 10 * 1024 * 1024
     tls: TlsConfig = TlsConfig()
+    tool_state: ToolStateConfig = ToolStateConfig()
 
 
 class ClientKeyConfig(StrictModel):
@@ -99,6 +109,8 @@ class ProviderConfig(StrictModel):
     api_key: SecretRef | None = None
     allow_insecure_http: bool = False
     ca_bundle: FilePath | None = None
+    # Claude needs an output limit on every request. This one applies when a client sends none.
+    default_max_tokens: Annotated[int, Field(ge=1)] | None = None
 
     @field_validator("base_url")
     @classmethod
@@ -110,6 +122,8 @@ class ProviderConfig(StrictModel):
     @model_validator(mode="after")
     def _rules_for_type(self) -> Self:
         compatible = self.type is ProviderType.OPENAI_COMPATIBLE
+        if self.default_max_tokens is not None and self.type is not ProviderType.ANTHROPIC:
+            raise ValueError("default_max_tokens is only used by type 'anthropic'")
         if compatible and self.base_url is None:
             raise ValueError("type 'openai_compatible' needs a base_url")
         if not compatible and self.api_key is None:

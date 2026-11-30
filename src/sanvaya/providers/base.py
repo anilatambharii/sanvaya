@@ -8,16 +8,20 @@ from collections.abc import AsyncIterator, Mapping
 from contextlib import AbstractAsyncContextManager
 from typing import Any, Protocol
 
-JsonObject = dict[str, Any]
+from sanvaya.providers.chat_format import JsonObject
+from sanvaya.providers.toolstate import TurnMemory
 
 
 class Provider(Protocol):
-    async def chat(self, request: Mapping[str, Any], model: str) -> JsonObject:
-        """Answer a chat request with the provider's ``model``."""
+    async def chat(self, request: Mapping[str, Any], model: str, memory: TurnMemory) -> JsonObject:
+        """Answer a chat request with the provider's ``model``.
+
+        ``memory`` holds what an adapter must keep between the turns of a tool conversation.
+        """
         ...
 
     def chat_stream(
-        self, request: Mapping[str, Any], model: str
+        self, request: Mapping[str, Any], model: str, memory: TurnMemory
     ) -> AbstractAsyncContextManager[AsyncIterator[str]]:
         """Open a streamed chat answer.
 
