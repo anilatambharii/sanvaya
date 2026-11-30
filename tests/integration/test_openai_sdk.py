@@ -4,7 +4,6 @@ The provider is simulated, so this shows conformance to our reading of the wire 
 to a live service. Everything listens on loopback.
 """
 
-import socket
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
@@ -15,7 +14,15 @@ import pytest
 from fake_provider import TEXT, Seen, fake_provider, serving, trusting
 from sanvaya.config import load_settings
 from sanvaya.gateway import base_url, build_server
-from support import CLIENT_KEY, ENV, PROVIDER_KEY, Certificates, WriteConfig, client_key_entry
+from support import (
+    CLIENT_KEY,
+    ENV,
+    PROVIDER_KEY,
+    Certificates,
+    WriteConfig,
+    client_key_entry,
+    free_ports,
+)
 
 MODELS = {
     "default": "upstream-model",
@@ -31,16 +38,6 @@ class Gateway:
     client: openai.OpenAI
     seen: Seen
     url: str
-
-
-def free_ports(count: int) -> list[int]:
-    sockets = [socket.socket() for _ in range(count)]
-    for sock in sockets:
-        sock.bind(("127.0.0.1", 0))
-    ports = [sock.getsockname()[1] for sock in sockets]
-    for sock in sockets:
-        sock.close()
-    return ports
 
 
 NATIVE = {"claude": "anthropic", "gemini": "gemini"}
@@ -59,7 +56,7 @@ def gateway_config(provider_url: str, **provider: Any) -> dict[str, Any]:
         },
         "routes": [
             *(
-                {"model": alias, "targets": [{"provider": "up", "model": model}]}
+                {"model": alias, "targets": [{"provider": "up", "model": model}], "retries": 0}
                 for alias, model in MODELS.items()
             ),
             *(
