@@ -3,6 +3,9 @@
 Status: **approved on 2026-11-29**, with every recommendation in section 1, the dependencies in
 section 9, the transport security rules in section 7 and the launch checklist in section 11.
 
+**Amended and approved on 2026-11-30:** decisions D11 to D15, the exposure approval rules in
+section 7, extra Passport fields, gap K15 and the planned work in section 10.
+
 Keelgate was reviewed at `v0.3.2` (commit `fcec3a2`, 2026-11-29), which is the latest version on
 PyPI. The first pass used commit `cfd72f3`. Between the two, `src/`, `policies/` and the API contract
 did not change. The changes are image and deployment fixes (0.3.1) and a local demo runner for
@@ -27,6 +30,11 @@ All recommendations below are approved.
 | D8 | How do milestones reach review? | **Settled:** one branch and one pull request per milestone. I never merge them. I never tag without asking. |
 | D9 | At which levels do budgets apply? | Key, team, route and agent, enforced by one instance. A team can stand for a workstream. Org-wide hierarchies and budgets shared across instances are not in v0.1. |
 | D10 | What does v0.1 claim about offline and packaging? | v0.1 is one Python process, installed as a package. It makes no network calls except to configured providers, the configured OTLP endpoint, the optional database and whatever operator tool code does. A test covers Sanvaya's own calls. A single binary and packaged air-gapped install are **planned** and not claimed. |
+| D11 | New requirement: nothing is reachable from a public network or the internet unless a person approves it. | Sanvaya cannot tell what is reachable from the internet, so anything beyond this machine needs approval. Version 1 is confirmation typed in a terminal, built in M1. It does not stop a program running as the same user. Signed approvals are planned next. |
+| D12 | How big is v0.1 now? | The approved M2 to M7, plus exposure approval and the Passport field shapes. The OpenAI Responses and Anthropic Messages APIs come first after v0.1, because some coding agents need them. |
+| D13 | May Sanvaya optimise automatically? | Measuring may be automatic, and so may provider prompt caching once tested. Anything else new that changes what the model sees, or which model answers, needs a person's approval before first use. Automatic rollback is allowed. Fallbacks and the exact cache are set up by the operator, which counts as approval. |
+| D14 | May memory hold personal data? | Not until erasure is designed (K15). Docs must say so wherever memory is offered. |
+| D15 | Is there an open way to test quality? | Yes. Basic eval replay is planned. Automatic optimisation depends on it. |
 
 ## 2. Architecture
 
@@ -185,6 +193,7 @@ These are listed, not rebuilt. "Handling" is what Sanvaya does in v0.1.
 | K12 | Replay does not ask a model again or re-check policy (their G21) | The Passport's `replay` section says exactly what replay proves | Policy-replay mode |
 | K13 | `StopConditions` has no confidence threshold | Not offered. A verifier can reject a step, which is not the same thing | A confidence stop condition |
 | K14 | I found no path that records a human override as an eval label (search only) | The Passport records the decision; eval labels are planned | A label export from approvals |
+| K15 | Memory cannot be deleted: database triggers block it, and `retire` only hides a record. Working memory is scoped to a run when read, but stays on disk. I found no approval step before a write becomes visible, and no content check in the memory module (backends searched, not read in full) | D14. Sanvaya manages no memory in v0.1 | An erasure design and a hold-then-publish write step |
 
 Keelgate also says of itself: "Do not point a production workload at this." Sanvaya v0.1 will be
 labelled alpha.
@@ -226,6 +235,22 @@ set. HTTPS certificate verification has no off switch. A private certificate aut
 through a CA bundle setting. Redirects from a provider are not followed.
 
 Sanvaya does not issue or renew certificates. Client certificates (mutual TLS) are planned.
+
+### Exposure approval (added 2026-11-30)
+
+A non-loopback bind, or `proxy` mode, also needs an approval. `sanvaya expose approve` shows what
+would become reachable and asks a person to confirm it in an interactive terminal, with a name, a
+reason and an expiry of at most 90 days. Nothing answers or skips the questions. The approval is
+tied to the machine name, host, port, TLS mode, certificate and each client key's name, team and
+routes. A running server stops when it expires or is revoked. Approvals live outside any Git
+repository and are logged to a local file. The record has a `method` field so that signed approvals
+can be added.
+
+This guards against accidents. It is not proof of a person, and it does not control firewalls,
+tunnels, proxies or container port publishing. Everything Sanvaya ships must listen on loopback: in
+the M5 Compose file, every published port names `127.0.0.1`. The same rule will apply to any later
+dashboard, MCP server or agent endpoint. A policy rule for agent tools that open ports, tunnels,
+public storage or DNS records is planned; it can only cover tools that go through the tool gate.
 
 ### Cost and budgets
 
@@ -278,6 +303,19 @@ sections. Besides them there are only the version and a small `header`.
 
 A field with nothing to report is an empty list or an explicit "not applicable", never left out.
 
+**Fields reserved before the schema is published (D12).** They are part of v0 so that later work
+does not need a new shape. v0.1 fills in only `allowed.exposure`; the others are empty or "not
+applicable".
+
+| Field | Content |
+|---|---|
+| `header.parent_run_id` | The run that started this one |
+| `allowed.exposure` | Approval id, method, approver, approval and expiry times, or "not applicable" |
+| `allowed.guardrails` | Each check configured: name, version and where it runs (input, retrieved context, tool call, output, memory write) |
+| `knew.memory` | Each managed memory item: record id, version, scope, tier, and offered or sent |
+| `knew.transformations` | Each optimisation that changed model input or model choice: name, version, hashes before and after, and who approved it |
+| `replay.guardrail_results` | Each result: check, version, where it ran and the action taken |
+
 A `kind: request` Passport is not replayable through Keelgate and says so. A started record is written
 before any work, so a crash leaves an `incomplete` Passport and no silent hole. If that first write
 fails, the request is refused. A resumed run adds a new revision; old revisions are kept.
@@ -296,11 +334,11 @@ Each milestone is one branch and one pull request, which I do not merge. It is d
 | M | Build | Accepted when |
 |---|---|---|
 | M0 | This plan | You approve it |
-| M1 | Packaging, CI, secret scanning, config models and schema, `sanvaya up` and `check` | `/healthz` and `/v1/models` work from config; `check` prints no key material; tests show a non-loopback bind is refused without a client key and a TLS mode, built-in TLS serves HTTPS, and insecure outbound URLs are refused without their exception |
+| M1 | Packaging, CI, secret scanning, config models and schema, `sanvaya up`, `check` and `expose` | `/healthz` and `/v1/models` work from config; `check` prints no key material; tests show a non-loopback bind is refused without a client key and a TLS mode, built-in TLS serves HTTPS, and insecure outbound URLs are refused without their exception; a non-loopback bind or proxy mode is refused without an approval, the approval cannot be given without a terminal, and a running server stops when it expires or is revoked |
 | M2 | Provider protocol, four adapters, client auth, chat (both modes), embeddings | Mocked-provider tests pass for each adapter (embeddings per D4); the unmodified OpenAI SDK passes contract tests against a running server, over loopback HTTP and over HTTPS with a test certificate authority; adapters reject an untrusted certificate and do not follow redirects |
 | M3 | Aliases, fallbacks, timeouts, retries | Fault-injection tests cover timeout, 429, 5xx, non-retryable errors and failure mid-stream |
 | M4 | Store, migrations, budgets, cache | Concurrent requests cannot reserve past a hard limit (SQLite, and Postgres in CI); tests cover expiry, settle, team isolation in the cache |
-| M5 | Telemetry, Passport, `sanvaya passport`, Compose with an OTel Collector and Jaeger | Every request writes a schema-valid Passport; a CI job finds the trace in Jaeger; tests show planted keys reach no span, log, cache row or Passport; a test shows Sanvaya itself connects only to configured endpoints (D10) |
+| M5 | Telemetry, Passport, `sanvaya passport`, Compose with an OTel Collector and Jaeger | Every request writes a schema-valid Passport; a CI job finds the trace in Jaeger; tests show planted keys reach no span, log, cache row or Passport; a test shows Sanvaya itself connects only to configured endpoints (D10); a test fails if a Compose port is published without `127.0.0.1`; Passports carry the exposure approval, and approvals and revocations reach the audit chain |
 | M6 | Harness, run API, example agent | An end-to-end run, including an approval and resume, gives one trace and a valid Passport that replays |
 | M7 | README, `ARCHITECTURE`, `CONFIG`, `SECURITY`, `PASSPORT`, `THREAT_MODEL`, CHANGELOG, release workflow with SBOM and PyPI publishing | The quickstart works from a clean environment; the workflow builds the package and SBOM; the launch checklist (section 11) is filled in. I tag `v0.1.0` only when you say so |
 
@@ -340,6 +378,14 @@ Keelgate does. No LiteLLM or similar proxy library, and no vendor SDK at runtime
 dependencies.
 
 ## 10. Out of scope for v0.1 (all planned)
+
+**First after v0.1:** the OpenAI Responses API and the inbound Anthropic Messages API. The order of
+the rest is not decided.
+
+**Added 2026-11-30:** signed exposure approvals; managed shared memory with scopes, a
+hold-then-publish write step and, once designed, erasure; a guardrail pipeline; token usage reports
+and optimisation under D13; basic eval replay (D15); an MCP gateway; linked multi-agent runs; and
+views for different roles.
 
 Self-healing actions; online evals and a judge library; compliance packs; IDE extensions; dashboard
 UI; managed cloud; SSO and RBAC; semantic cache; OpenAI Responses API; inbound Anthropic Messages

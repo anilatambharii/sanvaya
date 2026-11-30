@@ -10,9 +10,12 @@ A self-hosted, open source control layer for AI models, by Ambharii Labs. Built 
 - `sanvaya check` validates the configuration and finds every secret without printing it.
 - `sanvaya up` starts a server with `GET /healthz` and `GET /v1/models`.
 - Client keys protect `/v1/models`.
-- **HTTPS:** the server can serve HTTPS itself (TLS 1.2 or later) or run behind a TLS proxy. It
-  does not listen beyond this machine without a client key and one of those two. Plain HTTP is
-  allowed on loopback only, or between a proxy and the server in proxy mode.
+- **HTTPS:** the server can serve HTTPS itself (TLS 1.2 or later) or run behind a TLS proxy.
+  Plain HTTP is allowed on loopback only, or between a proxy and the server in proxy mode.
+- **Local unless approved:** listening beyond this machine, or in proxy mode, needs a client key,
+  one of those two TLS modes and an [approval](docs/CONFIG.md#exposure-approval) typed in a
+  terminal. Approvals expire and can be revoked. They guard against accidents. They do not stop a
+  program running as your user, and they do not control firewalls or tunnels.
 
 ## Planned
 
@@ -41,6 +44,11 @@ Later:
 - A semantic cache
 - The OpenAI Responses API and the Anthropic Messages API for clients
 - A published container image
+- Signed exposure approvals
+- Managed shared memory
+- A guardrail pipeline for requests and answers
+- Token optimisation, with quality tests before anything changes what a model sees
+- Basic eval replay
 
 [PLAN.md](PLAN.md) has the design, the milestones and the checklist that must be met before v0.1 is
 announced.

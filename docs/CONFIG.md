@@ -41,7 +41,8 @@ Relative paths start from the folder that holds `sanvaya.yaml`. `~` means your h
 
 Loopback means `localhost`, `127.0.0.0/8` or `::1`. Every other value, including other host names
 and `0.0.0.0`, counts as reachable by others. For those, Sanvaya needs **both** a client key and
-`tls.mode` set to `builtin` or `proxy`. Otherwise it does not start.
+`tls.mode` set to `builtin` or `proxy`, **and** a person's [approval](#exposure-approval).
+Otherwise it does not start.
 
 **`builtin`: Sanvaya serves HTTPS.**
 
@@ -66,7 +67,7 @@ client_keys:
 
 **`proxy`: a reverse proxy ends TLS.** Sanvaya speaks plain HTTP to the proxy. It cannot check
 that the proxy exists. Make sure only the proxy can reach Sanvaya's port. This mode needs a client
-key even on loopback.
+key and an approval even on loopback, because a proxy can publish a loopback port.
 
 **A certificate for local testing.** This makes a self-signed certificate that clients must be told
 to trust. Do not use it in production. Run it in a folder outside any Git repository.
@@ -78,6 +79,59 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 30 \
 ```
 
 In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` before the command.
+
+## Exposure approval
+
+A configuration file alone cannot make Sanvaya reachable from beyond your machine. A person has to
+approve it first. This applies to any non-loopback `host` and to `proxy` mode.
+
+```bash
+sanvaya expose approve --config sanvaya.yaml
+sanvaya expose status --config sanvaya.yaml
+sanvaya expose revoke --config sanvaya.yaml
+```
+
+`approve` shows what would become reachable. It asks for your name, a reason and how long the
+approval lasts (such as `8h` or `30d`, at most 90 days). Then you type the listen address to
+confirm. It runs only in an interactive terminal. No flag, environment variable or setting answers
+the questions or skips them. A remote shell with a terminal works.
+
+An approval covers:
+
+- the machine name
+- `host`, `port` and `tls.mode`
+- the certificate file, in `builtin` mode
+- each client key's name, team and the routes it may use. Adding a route changes this for a key
+  that may use every route
+
+If any of these changes, run `approve` again. It does **not** cover provider settings, route targets
+or the value of a client key.
+
+A running server checks its approval about once a second. When the approval expires or is revoked,
+the server refuses new requests and shuts down. Requests already in progress get up to 5 seconds.
+`up` then exits with an error. `status` exits with 1 if `up` would refuse to start. `check` reports
+the approval state and still succeeds without one. `revoke` works even if the configuration is
+broken.
+
+**Where it is kept.** In `.sanvaya` in your home folder, or in the folder named by
+`SANVAYA_STATE_DIR`. It must be outside any Git repository. The approval belongs to the path of the
+configuration file. A service must be able to read it, so approve as the same user, or point both
+at the same folder. Because the machine name is covered, a new machine or a container with a new
+host name needs a new approval.
+
+**The log.** `exposure.log` in the same folder gets a line for each approval and revocation, and for
+each approved server start and each stop caused by an approval ending. It is a plain file that can
+be edited. Linking it to the audit chain and to Agent Passports is **planned**.
+
+**What an approval does not prove.** It stops accidents and unattended scripts. It is **not proof
+that a person acted**. A program running as your user, including an AI agent, could imitate a
+terminal or write the approval file. Signed approvals with a key that such a program cannot use are
+**planned**.
+
+**What it cannot control.** Sanvaya does not see firewalls, tunnels, port forwards, a proxy added
+in front of a loopback server, or container port publishing. It cannot tell whether an address is
+reachable from the internet. Other programs on your machine can reach a loopback port. Code that
+imports Sanvaya and changes it is outside these checks.
 
 ## `client_keys`
 
