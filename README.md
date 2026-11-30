@@ -3,13 +3,16 @@
 A self-hosted, open source control layer for AI models, by Ambharii Labs. Built on
 [Keelgate](https://github.com/anilatambharii/keelgate).
 
-> **Alpha, under development. It cannot call a model yet. Do not use it in production.**
+> **Alpha, under development. Not tested against any live provider. Do not use it in production.**
 
 ## What works today
 
 - `sanvaya check` validates the configuration and finds every secret without printing it.
 - `sanvaya up` starts a server with `GET /healthz` and `GET /v1/models`.
-- Client keys protect `/v1/models`.
+- **Chat completions (with and without streaming) and embeddings** for OpenAI and
+  OpenAI-compatible servers, with your own provider keys. Tested with the OpenAI Python SDK
+  against a **simulated** provider. A route uses its first target only.
+- Client keys protect everything under `/v1`.
 - **HTTPS:** the server can serve HTTPS itself (TLS 1.2 or later) or run behind a TLS proxy.
   Plain HTTP is allowed on loopback only, or between a proxy and the server in proxy mode.
 - **Local unless approved:** listening beyond this machine, or in proxy mode, needs a client key,
@@ -23,8 +26,7 @@ Everything in this list is **planned and not built**.
 
 For v0.1:
 
-- An OpenAI-compatible gateway: chat completions and embeddings, with your own provider keys
-- Adapters for OpenAI, Anthropic, Google Gemini and OpenAI-compatible servers
+- Adapters for Anthropic and Google Gemini
 - Routes with fallbacks, timeouts and retries
 - Cost tracking, budgets and an exact-match cache
 - OpenTelemetry traces
@@ -61,7 +63,7 @@ Sanvaya is not on PyPI. You need Python 3.11 or later and [uv](https://docs.astr
 git clone https://github.com/anilatambharii/sanvaya.git
 cd sanvaya
 uv sync
-export OPENAI_API_KEY=placeholder   # nothing calls a provider yet
+export OPENAI_API_KEY=placeholder   # enough to start; a real key is needed to get answers
 uv run sanvaya check --config examples/sanvaya.yaml
 uv run sanvaya up --config examples/sanvaya.yaml
 ```

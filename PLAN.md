@@ -346,6 +346,26 @@ Tests use mocked providers, so they show conformance to my reading of each provi
 not to the live services. Opt-in live smoke tests will exist. Until someone runs them with real
 keys, the docs will say live providers are unverified.
 
+**M2 status (2026-11-30).** Built: the provider interface, the OpenAI and OpenAI-compatible
+adapters, chat and embeddings. Not built: the Anthropic and Gemini adapters. M2 is not accepted
+until they are. Checking their current documentation found questions to settle first:
+
+- Tool use needs model state that Chat Completions has no standard field for. Anthropic's docs say
+  thinking blocks must be returned within a tool-use turn
+  ([thinking](https://platform.claude.com/docs/en/build-with-claude/thinking)). Google's docs say
+  Gemini 3 returns a 400 if a tool call's thought signature is missing
+  ([thought signatures](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/thinking/thought-signatures);
+  this is the Google Cloud page, and the Gemini Developer API rules still need checking). How the
+  gateway keeps that state is **not decided**.
+- Anthropic API version `2026-10-21` rejects `temperature`, `top_p` and `top_k`
+  ([migration guide](https://platform.claude.com/docs/en/api/migration-2026-10-21)). The "common
+  sampling fields" promised in section 2 cannot all reach Anthropic. Under the existing rule, such
+  a request gets a 400.
+- Anthropic requires `max_tokens`, which OpenAI clients may leave out. The default is **not
+  decided**.
+- D4 is confirmed: "Anthropic does not offer its own embedding model"
+  ([embeddings](https://platform.claude.com/docs/en/build-with-claude/embeddings)).
+
 **Local limits:** this machine has Python 3.11.0 and `uv`, but no Docker, OPA or `make` on the path.
 Collector, Jaeger and Postgres checks can only run in CI unless you install Docker.
 

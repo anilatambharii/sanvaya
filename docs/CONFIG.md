@@ -4,8 +4,8 @@ Sanvaya reads one file, `sanvaya.yaml`. Start from [the example](../examples/san
 file describes shape and types in [a JSON Schema](../schemas/sanvaya_config.v0.json). Rules that
 involve several fields are checked only by `sanvaya check`.
 
-This page covers what is built. Budgets, caching, fallbacks, telemetry and agents are **planned**
-and have no settings yet. Unknown settings are refused.
+This page covers what is built. Budgets, caching, fallbacks, retries, telemetry and agents are
+**planned** and have no settings yet. Unknown settings are refused.
 
 ```bash
 sanvaya check --config sanvaya.yaml
@@ -34,6 +34,7 @@ A secret must be printable ASCII without spaces at either end.
 | `port` | `8080` | Port |
 | `tls.mode` | `off` | `off`, `builtin` or `proxy` |
 | `tls.cert_file`, `tls.key_file` | none | PEM files, only for `builtin` |
+| `max_request_bytes` | `10485760` (10 MiB) | Largest request body, from 1 KiB to 100 MiB |
 
 Relative paths start from the folder that holds `sanvaya.yaml`. `~` means your home folder.
 
@@ -150,8 +151,9 @@ and programs on the same machine can still use it.
 
 ## `providers`
 
-A mapping of your own names to providers. Calls to providers are **planned** (milestone M2). Today
-these settings are only validated.
+A mapping of your own names to providers. Calls work for `openai` and `openai_compatible`. The
+`anthropic` and `gemini` adapters are **planned**: their settings are validated, and a request for
+such a route gets an error. No adapter has been tested against a live provider.
 
 | Setting | Meaning |
 |---|---|
@@ -159,12 +161,17 @@ these settings are only validated.
 | `api_key` | Secret reference. Required except for `openai_compatible` |
 | `base_url` | Required for `openai_compatible`. No user name, password or query string |
 | `allow_insecure_http` | Only for `openai_compatible`: permit `http://` to another machine |
-| `ca_bundle` | PEM file with a private certificate authority |
+| `ca_bundle` | PEM file with certificate authorities. For this provider it **replaces** the usual trusted list |
 
 `base_url` must use `https://` unless the host is loopback. The exception is
 `allow_insecure_http: true` on one `openai_compatible` provider, for a server on a network you
 trust. Prompts, answers and any key then cross that network unencrypted, and `check` says so.
 There is no setting that turns off certificate checks.
+
+**How calls are made.** Redirects are not followed. `HTTP_PROXY`, `HTTPS_PROXY` and similar
+variables, netrc files and `SSL_CERT_FILE` are ignored, so Sanvaya cannot yet work through an
+outbound HTTP proxy. Use `ca_bundle` for a private certificate authority. Sanvaya gives up after
+10 seconds without a connection, or 600 seconds without data. These times are fixed for now.
 
 ## `routes`
 
@@ -178,4 +185,26 @@ routes:
         model: replace-with-a-model-name
 ```
 
-Using more than one target for fallback is **planned** (milestone M3).
+Only the **first** target is used today. Fallback to the others is **planned** (milestone M3).
+
+## Requests and errors
+
+`POST /v1/chat/completions` (with or without streaming) and `POST /v1/embeddings` use the OpenAI
+shapes. Send `Content-Type: application/json`. For `openai` and `openai_compatible` providers,
+Sanvaya changes only `model`, to the target's model name. It passes every other field and the
+provider's answer through. Request headers are not passed on.
+
+| Status | `error.code` | Meaning |
+|---|---|---|
+| 401 | `invalid_api_key` | Your Sanvaya client key is missing or wrong |
+| 404 | `model_not_found` | No such model for your key |
+| 400, 413, 415 | various | The request was not accepted |
+| 429 | `upstream_rate_limited` | The provider's rate limit. `Retry-After` is passed on |
+| other 4xx | `upstream_refused` | The provider refused the request. Its message is passed on, with its key removed |
+| 502 | `upstream_auth_error` | The provider refused **Sanvaya's** key or access |
+| 502 | `upstream_error`, `upstream_connection_error`, `upstream_bad_response` | The provider failed, could not be reached, or gave an unusable answer or a redirect |
+| 504 | `upstream_timeout` | The provider did not answer in time |
+
+If a stream fails after it starts, Sanvaya sends an error event with `upstream_stream_error` and
+no `[DONE]`. The OpenAI Python SDK raises it as an error. A stream that ends without `[DONE]`
+counts as failed, so a server that never sends it will not work.
