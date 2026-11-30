@@ -41,7 +41,7 @@ from sanvaya.providers.chat_format import (
     unsupported,
     usage,
 )
-from sanvaya.providers.errors import bad_answer, broken_stream
+from sanvaya.providers.errors import ProviderError, bad_answer, broken_stream
 from sanvaya.providers.http import UpstreamHttp
 from sanvaya.providers.toolstate import TurnMemory
 from sanvaya.providers.translated import expect, json_events
@@ -309,7 +309,7 @@ async def _stream(
     sent_calls = 0
     async for piece in json_events(response):
         if "error" in piece:
-            raise broken_stream("The provider reported an error during the stream.")
+            raise _stream_error(piece["error"])
         text, calls = reply.add(piece)
         if out is None:
             out = Chunks(
@@ -325,7 +325,7 @@ async def _stream(
     # There is no end marker: a stream is complete only if it said why it finished.
     finish = reply.finish_reason()
     if out is None or finish is None:
-        raise broken_stream()
+        raise broken_stream(retryable=True)
     if finish == "tool_calls":
         # Kept before the client hears of the tool calls, so it can answer at once.
         memory.remember(reply.text, reply.calls, reply.parts)
@@ -333,6 +333,13 @@ async def _stream(
     if include_usage and reply.token_usage is not None:
         yield out.usage(reply.token_usage)
     yield DONE
+
+
+def _stream_error(error: Any) -> ProviderError:
+    status = error.get("code") if isinstance(error, dict) else None
+    # 429 and 5xx may pass.
+    passing = type(status) is int and (status == 429 or status >= 500)  # noqa: PLR2004
+    return broken_stream("The provider reported an error during the stream.", retryable=passing)
 
 
 def _embedding_texts(value: Any) -> list[str]:

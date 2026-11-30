@@ -28,5 +28,7 @@ async def json_events(response: httpx.Response) -> AsyncIterator[JsonObject]:
             if not isinstance(value, dict):
                 raise broken_stream("The provider sent an event that is not a JSON object.")
             yield value
-    except (SseError, httpx.HTTPError, ValueError, RecursionError):
+    except httpx.HTTPError:
+        raise broken_stream(retryable=True) from None
+    except (SseError, ValueError, RecursionError):
         raise broken_stream() from None

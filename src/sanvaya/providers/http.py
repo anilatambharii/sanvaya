@@ -10,10 +10,13 @@ from pydantic import SecretStr
 
 from sanvaya import __version__
 from sanvaya._brand import SLUG
-from sanvaya.providers.errors import ProviderError, bad_answer
+from sanvaya.providers.errors import ProviderError, bad_answer, timed_out
 
-# Configurable timeouts arrive with routing (milestone M3).
-TIMEOUT = httpx.Timeout(600.0, connect=10.0)
+# How long a whole attempt may take is set per route and enforced by routing.
+CONNECT_TIMEOUT = 10.0
+ANSWER_TIMEOUT = httpx.Timeout(None, connect=CONNECT_TIMEOUT)
+# A stream that sends nothing at all for this long is taken to be dead.
+STREAM_TIMEOUT = httpx.Timeout(None, connect=CONNECT_TIMEOUT, read=600.0)
 MAX_UPSTREAM_MESSAGE = 2000
 
 
@@ -29,7 +32,7 @@ def new_client(
         verify=ca_context if ca_context is not None else True,
         follow_redirects=False,
         trust_env=False,
-        timeout=TIMEOUT,
+        timeout=ANSWER_TIMEOUT,
         transport=transport,
         headers={"User-Agent": f"{SLUG}/{__version__}"},
     )
@@ -52,7 +55,7 @@ class UpstreamHttp:
         self._secret = secret
 
     async def post_json(self, path: str, body: Mapping[str, Any]) -> dict[str, Any]:
-        async with self._open(path, body) as response:
+        async with self._open(path, body, ANSWER_TIMEOUT) as response:
             try:
                 await response.aread()
                 answer = response.json()
@@ -64,31 +67,36 @@ class UpstreamHttp:
 
     @asynccontextmanager
     async def stream(self, path: str, body: Mapping[str, Any]) -> AsyncIterator[httpx.Response]:
-        async with self._open(path, body) as response:
+        async with self._open(path, body, STREAM_TIMEOUT) as response:
             if "text/event-stream" not in response.headers.get("content-type", ""):
                 raise bad_answer("The provider did not answer with an event stream.")
             yield response
 
     @asynccontextmanager
-    async def _open(self, path: str, body: Mapping[str, Any]) -> AsyncIterator[httpx.Response]:
+    async def _open(
+        self, path: str, body: Mapping[str, Any], waits: httpx.Timeout
+    ) -> AsyncIterator[httpx.Response]:
         try:
             async with self._client.stream(
-                "POST", f"{self._base_url}{path}", json=body, headers=self._headers
+                "POST",
+                f"{self._base_url}{path}",
+                json=body,
+                headers=self._headers,
+                timeout=waits,
             ) as response:
                 if response.status_code != 200:  # noqa: PLR2004
                     await response.aread()
                     raise self._refusal(response)
                 yield response
         except httpx.TimeoutException:
-            raise ProviderError(
-                504, "The provider did not answer in time.", code="upstream_timeout"
-            ) from None
+            raise timed_out() from None
         except httpx.HTTPError as exc:
             # The class name says what failed. The text could hold a URL, so it is left out.
             raise ProviderError(
                 502,
                 f"Could not complete the request to the provider ({type(exc).__name__}).",
                 code="upstream_connection_error",
+                retryable=True,
             ) from None
 
     def _refusal(self, response: httpx.Response) -> ProviderError:
@@ -102,6 +110,13 @@ class UpstreamHttp:
                 "The provider refused the gateway's credentials or access.",
                 code="upstream_auth_error",
             )
+        if status == 408:  # noqa: PLR2004
+            return ProviderError(
+                408,
+                "The provider gave up waiting for the request.",
+                code="upstream_timeout",
+                retryable=True,
+            )
         if status == 429:  # noqa: PLR2004
             return ProviderError(
                 429,
@@ -109,6 +124,7 @@ class UpstreamHttp:
                 code="upstream_rate_limited",
                 error_type="rate_limit_error",
                 retry_after=response.headers.get("retry-after"),
+                retryable=True,
             )
         if 400 <= status < 500:  # noqa: PLR2004
             return ProviderError(
@@ -118,7 +134,11 @@ class UpstreamHttp:
                 error_type="invalid_request_error",
             )
         return ProviderError(
-            502, f"The provider failed with status {status}.", code="upstream_error"
+            502,
+            f"The provider failed with status {status}.",
+            code="upstream_error",
+            retryable=status >= 500,  # noqa: PLR2004
+            retry_after=response.headers.get("retry-after"),
         )
 
     def _upstream_message(self, response: httpx.Response, fallback: str) -> str:

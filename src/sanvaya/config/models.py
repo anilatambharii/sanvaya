@@ -148,10 +148,23 @@ class TargetConfig(StrictModel):
 
 
 class RouteConfig(StrictModel):
-    """A model name that clients can ask for, and the provider models behind it."""
+    """A model name that clients can ask for, and the provider models behind it.
+
+    The targets are tried in order. Listing more than one turns on fallback.
+    """
 
     model: ModelName
     targets: Annotated[tuple[TargetConfig, ...], Field(min_length=1)]
+    # A retry or a fallback can be billed twice: a provider may have done the work already.
+    retries: Annotated[int, Field(ge=0, le=5)] = 1
+    timeout_seconds: Annotated[float, Field(gt=0, le=3600)] = 600
+    total_timeout_seconds: Annotated[float, Field(gt=0, le=7200)] = 900
+
+    @model_validator(mode="after")
+    def _targets_differ(self) -> Self:
+        if len(set(self.targets)) != len(self.targets):
+            raise ValueError("a route lists the same target twice; use 'retries' instead")
+        return self
 
 
 class Config(StrictModel):

@@ -42,7 +42,14 @@ providers:
   #   base_url: http://127.0.0.1:11434/v1
 
 routes:
-  - model: default
+  - model: default   # your own alias: what applications ask for
     targets:
       - provider: openai
         model: replace-with-a-model-name
+      # A second target turns on fallback. It receives the same prompt when the first one fails
+      # in a way that may pass. See docs/CONFIG.md.
+      # - provider: local
+      #   model: replace-with-a-model-name
+    # retries: 1              # extra attempts for each target
+    # timeout_seconds: 600    # one attempt
+    # total_timeout_seconds: 900

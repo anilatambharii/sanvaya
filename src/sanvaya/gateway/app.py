@@ -1,6 +1,6 @@
 """The HTTP application."""
 
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
@@ -10,14 +10,15 @@ from starlette.exceptions import HTTPException
 
 from sanvaya import __version__
 from sanvaya._brand import PRODUCT_NAME, SLUG
-from sanvaya.config.network import host_from_header, is_loopback_host, is_loopback_origin
 from sanvaya.config.settings import ClientKey, Settings
 from sanvaya.exposure import ExposureError, ExposureGuard, needs_approval, surface_of
+from sanvaya.gateway import guards
 from sanvaya.gateway.auth import authenticate
 from sanvaya.gateway.body import RequestError, read_json_object
 from sanvaya.gateway.errors import AuthenticationError, error_response
 from sanvaya.gateway.inference import Inference
 from sanvaya.providers import ProviderError, ToolStateStore, TransportFactory, build_providers
+from sanvaya.routing import Router
 
 
 class Health(BaseModel):
@@ -41,10 +42,12 @@ def create_app(
     exposure: ExposureGuard | None = None,
     *,
     transport: TransportFactory | None = None,
+    router: Router | None = None,
 ) -> FastAPI:
     """Build the application. Settings that reach beyond this machine need an ``exposure`` guard.
 
-    ``transport`` lets a test answer for a provider without a network.
+    ``transport`` lets a test answer for a provider without a network, and ``router`` lets it
+    control waiting and time.
     """
     if needs_approval(settings) and (exposure is None or exposure.surface != surface_of(settings)):
         raise ExposureError("these settings reach beyond this machine and are not approved")
@@ -69,50 +72,14 @@ def create_app(
     tool_state = ToolStateStore(
         ttl_seconds=held.ttl_seconds, max_bytes_per_team=held.max_bytes_per_team
     )
-    inference = Inference(settings, providers, tool_state)
+    inference = Inference(settings, providers, tool_state, router or Router())
     limit = settings.config.server.max_request_bytes
 
+    # The one added last runs first.
     if exposure is not None:
-
-        @app.middleware("http")
-        async def refuse_without_approval(
-            request: Request, call_next: Callable[[Request], Awaitable[Response]]
-        ) -> Response:
-            # The server also stops. This covers requests that arrive while it does.
-            if exposure.problem() is not None:
-                return error_response(
-                    503,
-                    "This server is no longer approved to take requests.",
-                    error_type="server_error",
-                    code="exposure_not_approved",
-                )
-            return await call_next(request)
-
+        app.add_middleware(guards.Refuse, check=guards.without_approval(exposure))
     if not settings.client_keys:
-
-        @app.middleware("http")
-        async def refuse_web_pages(
-            request: Request, call_next: Callable[[Request], Awaitable[Response]]
-        ) -> Response:
-            # Without keys, any web page open on this machine could try to use the server.
-            # Through DNS rebinding the browser sends the attacker's name as Host.
-            if not is_loopback_host(host_from_header(request.headers.get("host", ""))):
-                return error_response(
-                    421,
-                    "Without client keys, only loopback host names are accepted.",
-                    error_type="invalid_request_error",
-                    code="misdirected_request",
-                )
-            # A page can also call 127.0.0.1 directly. The browser then names the page here.
-            origin = request.headers.get("origin")
-            if origin is not None and not is_loopback_origin(origin):
-                return error_response(
-                    403,
-                    "Without client keys, requests from other web origins are refused.",
-                    error_type="invalid_request_error",
-                    code="forbidden_origin",
-                )
-            return await call_next(request)
+        app.add_middleware(guards.Refuse, check=guards.web_pages)
 
     def caller(authorization: Annotated[str | None, Header()] = None) -> ClientKey | None:
         return authenticate(authorization, settings.client_keys)
@@ -170,12 +137,14 @@ def create_app(
     async def chat_completions(
         request: Request, key: Annotated[ClientKey | None, Depends(caller)]
     ) -> Response:
-        return await inference.chat(await read_json_object(request, limit), key)
+        body = await read_json_object(request, limit)
+        return await inference.chat(body, key, request.is_disconnected)
 
     @app.post("/v1/embeddings")
     async def embeddings(
         request: Request, key: Annotated[ClientKey | None, Depends(caller)]
     ) -> Response:
-        return await inference.embeddings(await read_json_object(request, limit), key)
+        body = await read_json_object(request, limit)
+        return await inference.embeddings(body, key, request.is_disconnected)
 
     return app

@@ -52,6 +52,8 @@ _FINISH_REASONS = {
     "refusal": "content_filter",
 }
 _THINKING_BLOCKS = frozenset({"thinking", "redacted_thinking"})
+# Errors sent inside a stream that stand for a timeout, 429 or 5xx.
+_PASSING_ERRORS = frozenset({"api_error", "overloaded_error", "rate_limit_error", "timeout_error"})
 
 
 class AnthropicProvider:
@@ -267,7 +269,7 @@ class _Stream:
                 return
             for chunk in self._handle(kind, event):
                 yield chunk
-        raise broken_stream()
+        raise broken_stream(retryable=True)
 
     def _handle(self, kind: Any, event: JsonObject) -> list[str]:
         if kind == "message_start":
@@ -382,4 +384,7 @@ def _stream_error(event: JsonObject) -> ProviderError:
     kind = error.get("type") if isinstance(error, dict) else None
     # Only a plain identifier is passed on.
     named = f" ({kind})" if isinstance(kind, str) and re.fullmatch(r"[a-z_]{1,64}", kind) else ""
-    return broken_stream(f"The provider reported an error during the stream{named}.")
+    return broken_stream(
+        f"The provider reported an error during the stream{named}.",
+        retryable=kind in _PASSING_ERRORS if isinstance(kind, str) else False,
+    )

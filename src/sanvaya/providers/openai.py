@@ -57,6 +57,8 @@ async def _events(response: httpx.Response) -> AsyncIterator[str]:
             yield data
             if data == DONE:
                 return
-    except (SseError, httpx.HTTPError):
+    except httpx.HTTPError:
+        raise broken_stream(retryable=True) from None
+    except SseError:
         raise broken_stream() from None
-    raise broken_stream()  # the stream ended without saying it was complete
+    raise broken_stream(retryable=True)  # it ended without saying it was complete

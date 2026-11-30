@@ -15,6 +15,7 @@ from mocked_gateway import (
     json_answer,
     message_of,
     sse_answer,
+    stream_failure,
     tool_result,
 )
 from support import PROVIDER_KEY, WriteConfig
@@ -472,10 +473,8 @@ def test_streams_that_cannot_be_trusted_end_with_an_error(
     events: list[Any], claude: MockedGateway
 ) -> None:
     claude.answers.append(sse_answer(events))
-    response = claude.chat(stream=True)
-    last = events_of(response)[-1]
-    assert last["error"]["code"] in ("upstream_stream_error", "upstream_bad_response")
-    assert "[DONE]" not in response.text
+    error = stream_failure(claude.chat(stream=True))
+    assert error["code"] in ("upstream_stream_error", "upstream_bad_response")
 
 
 @pytest.mark.parametrize(
@@ -485,9 +484,9 @@ def test_streams_that_cannot_be_trusted_end_with_an_error(
 def test_an_error_in_the_stream(kind: str, shown: str, claude: MockedGateway) -> None:
     error = {"type": "error", "error": {"type": kind, "message": "private detail"}}
     claude.answers.append(sse_answer([BEGIN, error]))
-    last = events_of(claude.chat(stream=True))[-1]
-    assert last["error"]["message"].endswith(shown)
-    assert "private detail" not in last["error"]["message"]
+    error = stream_failure(claude.chat(stream=True))
+    assert error["message"].endswith(shown)
+    assert "private detail" not in error["message"]
 
 
 def test_a_refused_stream_is_an_ordinary_error_response(claude: MockedGateway) -> None:

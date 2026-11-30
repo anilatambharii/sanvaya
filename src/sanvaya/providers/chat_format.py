@@ -100,7 +100,9 @@ class ChatRequest:
 
 
 def invalid_request(message: str, *, code: str = "invalid_request") -> ProviderError:
-    return ProviderError(400, message, code=code, error_type="invalid_request_error")
+    return ProviderError(
+        400, message, code=code, error_type="invalid_request_error", nothing_sent=True
+    )
 
 
 def unsupported(what: str) -> ProviderError:
@@ -206,7 +208,7 @@ def _messages(value: Any) -> tuple[tuple[str, ...], tuple[Turn, ...]]:
     if not isinstance(value, list):
         raise invalid_request("'messages' must be a list.")
     items = [_object(item, "Each message") for item in value]
-    loop_start = _current_loop_start(items)
+    loop_start = current_loop_start(items)
     system: list[str] = []
     turns: list[Turn] = []
     pending: list[Mapping[str, Any]] = []  # tool messages not yet grouped
@@ -238,8 +240,11 @@ def _messages(value: Any) -> tuple[tuple[str, ...], tuple[Turn, ...]]:
     return tuple(system), tuple(turns)
 
 
-def _current_loop_start(messages: Sequence[Mapping[str, Any]]) -> int:
-    """A user message starts a new turn, unless it only adds to unanswered tool results."""
+def current_loop_start(messages: Sequence[Mapping[str, Any]]) -> int:
+    """Return where the current tool conversation can start.
+
+    A user message starts a new turn, unless it only adds to unanswered tool results.
+    """
     start = 0
     unanswered = False  # tool results that the assistant has not replied to
     for index, message in enumerate(messages):

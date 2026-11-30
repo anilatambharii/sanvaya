@@ -54,7 +54,8 @@ def _report(settings: Settings, approvals: ApprovalStore) -> None:
         key = "found" if name in settings.provider_keys else "none configured"
         out(f"provider:    {name} ({provider.type.value}), key: {key}")
     for route in config.routes:
-        out(f"route:       {route.model}")
+        targets = " then ".join(f"{t.provider}/{t.model}" for t in route.targets)
+        out(f"route:       {route.model} -> {targets} (retries: {route.retries})")
     out(f"client keys: {len(settings.client_keys)}")
     out("OK. Keys were not sent to any provider, so this does not show that they work.")
 

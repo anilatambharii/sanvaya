@@ -16,6 +16,7 @@ from mocked_gateway import (
     json_answer,
     message_of,
     sse_answer,
+    stream_failure,
     tool_result,
 )
 from support import PROVIDER_KEY, WriteConfig
@@ -321,8 +322,7 @@ def test_streams_that_cannot_be_trusted_end_with_an_error(
 ) -> None:
     gemini.answers.append(sse_answer(pieces))
     response = gemini.chat(stream=True)
-    assert "error" in events_of(response)[-1]
-    assert "[DONE]" not in response.text
+    assert stream_failure(response)["code"] in ("upstream_stream_error", "upstream_bad_response")
     assert "private detail" not in response.text
 
 

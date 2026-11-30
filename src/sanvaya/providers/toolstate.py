@@ -108,6 +108,7 @@ class TurnMemory:
                 "their results, then ask again.",
                 code="tool_state_unavailable",
                 error_type="invalid_request_error",
+                nothing_sent=True,
             )
         record = json.loads(value)
         if record["text"] != turn.text or record["calls"] != [_view(c) for c in turn.calls]:

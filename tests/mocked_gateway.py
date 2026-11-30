@@ -47,7 +47,11 @@ class MockedGateway:
                 "up": {"type": kind, "api_key": {"env": "OPENAI_API_KEY"}, **(provider or {})}
             },
             "routes": [
-                {"model": name, "targets": [{"provider": "up", "model": f"{name}-upstream"}]}
+                {
+                    "model": name,
+                    "targets": [{"provider": "up", "model": f"{name}-upstream"}],
+                    "retries": 0,  # one scripted answer for each request; see test_routing
+                }
                 for name in ("m", "m2")
             ],
             **config,
@@ -93,6 +97,14 @@ def events_of(response: httpx.Response) -> list[Any]:
     assert response.status_code == 200, response.text
     data = [e.removeprefix("data: ") for e in response.text.strip().split("\n\n")]
     return [item if item == "[DONE]" else json.loads(item) for item in data]
+
+
+def stream_failure(response: httpx.Response) -> dict[str, Any]:
+    """The error of a failed stream: a response of its own, or an event after it started."""
+    assert "[DONE]" not in response.text
+    body = response.json() if response.status_code != 200 else events_of(response)[-1]
+    error: dict[str, Any] = body["error"]
+    return error
 
 
 def error_of(response: httpx.Response) -> tuple[int, str]:
