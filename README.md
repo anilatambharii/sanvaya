@@ -39,7 +39,6 @@ Everything in this list is **planned and not built**.
 
 For v0.1:
 
-- Postgres as a store
 - OpenTelemetry traces
 - An Agent Passport: a record of what a run was allowed to do, what it knew and when, why it
   stopped and whether it can be replayed
@@ -55,6 +54,7 @@ Later:
 - A managed cloud
 - Single sign-on and role-based access
 - A semantic cache
+- Postgres as a store
 - The OpenAI Responses API and the Anthropic Messages API for clients
 - A published container image
 - Signed exposure approvals

@@ -25,8 +25,8 @@ All recommendations below are approved.
 | D3 | A Passport asks for recorded inputs and tool outputs, which can contain PII or secrets. | The Passport holds redacted content plus a SHA-256 of each original. Redaction is pattern-based and will miss things. A config switch `passport.content: redacted \| hash_only` (default `redacted`). Exact replay uses the local Keelgate checkpoint store, which is **not** redacted; `SECURITY.md` says so. |
 | D4 | M2 asks for chat and embeddings on all four adapter types. As far as I know, Anthropic has no embeddings API (I will re-check its docs in M2). | The Anthropic adapter returns a clear "unsupported operation" error for embeddings, and M2 acceptance is read that way. |
 | D5 | How are agent runs exposed? Chat Completions has no fields for run state, approvals or resume. | A separate API under `/v1/agent-runs` (section 5). The path leaves out the product name, so a rename does not break clients. |
-| D6 | Postgres: Keelgate's durable stores for checkpoints, approvals and idempotency do not all have a native Postgres version. | In v0.1, Postgres covers Sanvaya's own tables (spend, cache, Passports, run index) and, through `PostgresAuditStore`, the audit chain. Agent state stays in SQLite, so agent runs need a single instance. |
-| D7 | Dependencies. | Approve the list in section 9, including the licence question about `psycopg`. |
+| D6 | Postgres: Keelgate's durable stores for checkpoints, approvals and idempotency do not all have a native Postgres version. | In v0.1, Postgres covers Sanvaya's own tables (spend, cache, Passports, run index) and, through `PostgresAuditStore`, the audit chain. Agent state stays in SQLite, so agent runs need a single instance. **Changed by D24:** Postgres is planned after v0.1. |
+| D7 | Dependencies. | Approve the list in section 9, including the licence question about `psycopg`. `psycopg` is not added in v0.1 (D24). |
 | D8 | How do milestones reach review? | **Settled:** one branch and one pull request per milestone. I never merge them. I never tag without asking. |
 | D9 | At which levels do budgets apply? | Key, team, route and agent, enforced by one instance. A team can stand for a workstream. Org-wide hierarchies and budgets shared across instances are not in v0.1. |
 | D10 | What does v0.1 claim about offline and packaging? | v0.1 is one Python process, installed as a package. It makes no network calls except to configured providers, the configured OTLP endpoint, the optional database and whatever operator tool code does. A test covers Sanvaya's own calls. A single binary and packaged air-gapped install are **planned** and not claimed. |
@@ -43,6 +43,7 @@ All recommendations below are approved.
 | D21 | May a free call pass a used-up budget? | **Chosen in M4, for review:** yes, so that a free local model can still answer. |
 | D22 | What happens when the store fails? | **Chosen in M4, for review:** with a hard budget the request is refused; otherwise it goes ahead. |
 | D23 | What does the cache keep? | **Chosen in M4, for review:** non-streamed answers only: embeddings, and chat that finished with `stop`, from a route's first target. |
+| D24 | Does v0.1 include a Postgres store? | **Settled 2026-11-30:** no. v0.1 ships with SQLite only. Postgres is planned, and the M4 acceptance was changed to match. |
 
 ## 2. Architecture
 
@@ -63,7 +64,7 @@ One Python process: FastAPI app, thin `httpx` provider adapters, Keelgate as a l
   provider attempt(s): timeout, retry, fallback
   budget settle, cache write
           |
-  telemetry (one trace)  +  passport (one record)  +  store (SQLite | Postgres)
+  telemetry (one trace)  +  passport (one record)  +  store (SQLite)
 ```
 
 Principles:
@@ -125,7 +126,7 @@ This follows Keelgate: `src/` layout, hatchling, `uv`, `mypy --strict`, `ruff`, 
 | `telemetry/` | Setup over Keelgate `instrument()`, span helpers, extra redaction patterns |
 | `passport/` | Models, builder, redaction, schema export |
 | `harness/` | Agent definitions, `LLMClient` bridge, recording wrappers, run service |
-| `store/` | `Store` protocol, SQLite and Postgres backends, SQL migrations and runner |
+| `store/` | `Store` protocol, SQLite backend, SQL migrations and runner. A Postgres backend is planned |
 | `cli/` | `sanvaya up`, `check`, `passport` (`argparse`, as Keelgate does) |
 
 At the repository root: `schemas/agent_passport.v0.json` and `schemas/sanvaya_config.v0.json`
@@ -144,7 +145,7 @@ which may change in a minor release. Pin: `keelgate[otlp]>=0.3.2,<0.4`.
 | `keelgate.capabilities` | `GrantSigner`, `GrantVerifier`, `issue_grant`, `CapabilityGrant`, `SqliteBudgetLedger*`, `SqliteRevocationList*` | Issue a short-lived grant per run from config; record its claims, never its token |
 | `keelgate.policy` | `PolicyEngine`, `PolicyContext`, `PolicyDecision`, `RegoEngine`, `OpaHttpEngine`, `pack_path` | Operator-selected policy pack |
 | `keelgate.approvals` | `ApprovalQueue` and the `keelgate-approvals` CLI | Human approval, then resume |
-| `keelgate.audit` | `AuditLog`, `SqliteAuditStore`, `PostgresAuditStore*`, `EventType`, `verify_chain` | Loop and tool audit. Sanvaya also appends each Passport's hash, so a later edit is detectable within the limits of the chain |
+| `keelgate.audit` | `AuditLog`, `SqliteAuditStore`, `EventType`, `verify_chain` | Loop and tool audit. Sanvaya also appends each Passport's hash, so a later edit is detectable within the limits of the chain |
 | `keelgate.context` | `ContextItem`, `ApproxTokenCounter`, `TokenCounter` | Dated sources; input estimate for budget reservation |
 | `keelgate.llm` | `LLMClient`, `LLMRequest`, `LLMResponse`, `LLMError`, `LLMRateLimitError`, `LLMAuthError`, `Message`, `ToolCall`, `ToolSchema`, `Usage`, `Role`, `FinishReason` | The bridge from the loop to Sanvaya routing |
 | `keelgate.telemetry` | `instrument`, `span`, `set_attributes`, `bind_run`, `Telemetry`, `use`, `run_span*`, `Redactor*`, `attributes*` | One tracing setup for gateway and loop. Sanvaya always turns redaction on (Keelgate's default is off) |
@@ -195,7 +196,7 @@ These are listed, not rebuilt. "Handling" is what Sanvaya does in v0.1.
 | K6 | An `LLMError` ends the run as `error`, so a client cannot report a budget stop as its cause | The Passport stores Keelgate's `stop_reason` plus a Sanvaya detail such as `budget_exceeded` | A typed budget error mapped to a stop reason |
 | K7 | Policy audit records are keyed by `call_id`, not run id, and READ tools get no policy decision | Link calls in the tool-caller wrapper; the Passport says "grant only" for READ | Add run id to `CallContext` |
 | K8 | Default `Redactor` patterns miss some key formats, for example Google `AIza` and Hugging Face `hf_` | Add patterns; never put keys in span or log input in the first place | Add patterns |
-| K9 | Durable stores are mostly SQLite and single-host (their G1, G4, G12) | D6 | Postgres backends |
+| K9 | Durable stores are mostly SQLite and single-host (their G1, G4, G12) | D6, D24 | Postgres backends |
 | K10 | Checkpoints hold unredacted tool output, and the audit log holds unredacted arguments (their G7) | Document it; require file permissions and disk protection | Field-level redaction |
 | K11 | SQLite stores are synchronous and are called from async code | Accept in v0.1 and document it; Sanvaya's own store calls run off the event loop | Async store protocols |
 | K12 | Replay does not ask a model again or re-check policy (their G21) | The Passport's `replay` section says exactly what replay proves | Policy-replay mode |
@@ -237,9 +238,9 @@ Built-in TLS accepts TLS 1.2 or later. An encrypted private key file is not supp
 Outbound, provider, OTLP and OPA URLs must use `https://` unless the host is loopback. A trusted
 private-network server, such as a local model server or the Compose collector, needs an explicit
 `allow_insecure_http: true` on that one endpoint, and `sanvaya check` reports each use. Hosted
-provider types (OpenAI, Anthropic, Gemini) cannot set it. A non-local
-Postgres connection must verify the server certificate unless the same kind of explicit exception is
-set. HTTPS certificate verification has no off switch. A private certificate authority is supported
+provider types (OpenAI, Anthropic, Gemini) cannot set it. When Postgres
+is built (planned), a non-local connection must verify the server certificate unless the same kind
+of explicit exception is set. HTTPS certificate verification has no off switch. A private certificate authority is supported
 through a CA bundle setting. Redirects from a provider are not followed.
 
 Sanvaya does not issue or renew certificates. Client certificates (mutual TLS) are planned.
@@ -345,7 +346,7 @@ Each milestone is one branch and one pull request, which I do not merge. It is d
 | M1 | Packaging, CI, secret scanning, config models and schema, `sanvaya up`, `check` and `expose` | `/healthz` and `/v1/models` work from config; `check` prints no key material; tests show a non-loopback bind is refused without a client key and a TLS mode, built-in TLS serves HTTPS, and insecure outbound URLs are refused without their exception; a non-loopback bind or proxy mode is refused without an approval, the approval cannot be given without a terminal, and a running server stops when it expires or is revoked |
 | M2 | Provider protocol, four adapters, client auth, chat (both modes), embeddings | Mocked-provider tests pass for each adapter (embeddings per D4); the unmodified OpenAI SDK passes contract tests against a running server, over loopback HTTP and over HTTPS with a test certificate authority; adapters reject an untrusted certificate and do not follow redirects |
 | M3 | Aliases, fallbacks, timeouts, retries | Fault-injection tests cover timeout, 429, 5xx, non-retryable errors and failure mid-stream |
-| M4 | Store, migrations, budgets, cache | Concurrent requests cannot reserve past a hard limit (SQLite, and Postgres in CI); tests cover expiry, settle, team isolation in the cache |
+| M4 | Store, migrations, budgets, cache | Concurrent requests cannot reserve past a hard limit (SQLite; Postgres removed by D24); tests cover expiry, settle, team isolation in the cache |
 | M5 | Telemetry, Passport, `sanvaya passport`, Compose with an OTel Collector and Jaeger | Every request writes a schema-valid Passport; a CI job finds the trace in Jaeger; tests show planted keys reach no span, log, cache row or Passport; a test shows Sanvaya itself connects only to configured endpoints (D10); a test fails if a Compose port is published without `127.0.0.1`; Passports carry the exposure approval, and approvals and revocations reach the audit chain |
 | M6 | Harness, run API, example agent | An end-to-end run, including an approval and resume, gives one trace and a valid Passport that replays |
 | M7 | README, `ARCHITECTURE`, `CONFIG`, `SECURITY`, `PASSPORT`, `THREAT_MODEL`, CHANGELOG, release workflow with SBOM and PyPI publishing | The quickstart works from a clean environment; the workflow builds the package and SBOM; the launch checklist (section 11) is filled in. I tag `v0.1.0` only when you say so |
@@ -385,19 +386,17 @@ line for each failed attempt; traces and Passports add the durable record in M5.
 real server showed that FastAPI's `@app.middleware` hides a client's disconnect, so retries went
 on for a client that had gone. The two request checks are now plain ASGI middleware.
 
-**M4 status (2026-11-30): not complete. Postgres is missing.** Built: the SQLite store with a
-migration runner, configured prices, spend records, hard and soft budgets for key, team and route,
-reservations that expire, and the exact cache. Tests cover concurrent reservations on SQLite
-(including a check that they fail if the check and the hold are separated), expiry, settling and
-team isolation. **Not built:** the Postgres backend and its CI job, so the M4 acceptance is not
-met. Adding `psycopg` was stopped by the permission check of the coding tool, and waits for the
-owner's decision. Differences from this plan: input is estimated as bytes divided by 3 rather
-than with Keelgate's `ApproxTokenCounter` (four characters a token), which would have added
-Keelgate as a dependency early and counts fewer tokens for some scripts; streams are not cached;
-budgets for agents wait for agent runs in M6.
+**M4 status (2026-11-30).** Built: the SQLite store with a migration runner, configured prices,
+spend records, hard and soft budgets for key, team and route, reservations that expire, and the
+exact cache. The acceptance tests cover concurrent reservations (including a check that they fail
+if the check and the hold are separated), expiry, settling and team isolation. **Postgres is not
+built** and was moved out of v0.1 (D24). Differences from this plan: input is estimated as bytes
+divided by 3 rather than with Keelgate's `ApproxTokenCounter` (four characters a token), which
+would have added Keelgate as a dependency early and counts fewer tokens for some scripts; streams
+are not cached; budgets for agents wait for agent runs in M6.
 
 **Local limits:** this machine has Python 3.11.0 and `uv`, but no Docker, OPA or `make` on the path.
-Collector, Jaeger and Postgres checks can only run in CI unless you install Docker.
+Collector and Jaeger checks can only run in CI unless you install Docker.
 
 ## 9. Dependencies to approve
 
@@ -417,6 +416,8 @@ them against package metadata, and I will come back to you if any differs.
 | `opentelemetry-semantic-conventions` | 0.66b2 | Apache-2.0 | Pinned exactly |
 | Optional extra `postgres`: `psycopg[binary,pool]` | 3.3.6 | **LGPL-3.0** | Postgres store; also what Keelgate's `PostgresAuditStore` uses |
 
+**Not added: Postgres is planned after v0.1 (D24).** The notes below are kept for that work.
+
 `psycopg` is copyleft (LGPL). It would be an optional extra and not bundled in Sanvaya's wheel. An
 alternative driver such as `asyncpg` would not serve Keelgate's `PostgresAuditStore`.
 **Recommendation: use `psycopg` as an optional extra.**
@@ -432,7 +433,7 @@ dependencies.
 **First after v0.1:** the OpenAI Responses API and the inbound Anthropic Messages API. The order of
 the rest is not decided.
 
-**Added 2026-11-30:** signed exposure approvals; managed shared memory with scopes, a
+**Added 2026-11-30:** a Postgres store (D24); signed exposure approvals; managed shared memory with scopes, a
 hold-then-publish write step and, once designed, erasure; a guardrail pipeline; token usage reports
 and optimisation under D13; basic eval replay (D15); an MCP gateway; linked multi-agent runs; and
 views for different roles.

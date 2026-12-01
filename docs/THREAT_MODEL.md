@@ -1,6 +1,6 @@
 # Threat model
 
-**Status: incomplete.** It covers what is built through milestone M4, without Postgres. It is updated whenever a
+**Status: incomplete.** It covers what is built through milestone M4. It is updated whenever a
 milestone adds a way to attack Sanvaya. It has **not** had an independent review.
 
 ## What is built
