@@ -41,7 +41,9 @@ def until(what: str, attempt: Callable[[], Any]) -> Any:
     while True:
         try:
             result = attempt()
-        except (OSError, ValueError) as exc:  # not ready yet
+        except urllib.error.HTTPError as exc:  # not ready yet, or no such trace yet
+            result, why = None, f"HTTP {exc.code} from {exc.url}"
+        except (OSError, ValueError) as exc:
             result, why = None, type(exc).__name__
         else:
             why = "nothing yet"
@@ -52,15 +54,26 @@ def until(what: str, attempt: Callable[[], Any]) -> Any:
         time.sleep(1)
 
 
-def traced_spans(run_id: str) -> list[dict[str, Any]] | None:
-    _, body = call(f"{JAEGER}/api/traces?service=sanvaya&limit=100")
-    for trace in json.loads(body)["data"]:
-        for span in trace["spans"]:
-            tags = {tag["key"]: tag["value"] for tag in span["tags"]}
-            # The root and the attempt can arrive in different batches.
-            if tags.get("sanvaya.run_id") == run_id and len(trace["spans"]) >= 2:
-                return list(trace["spans"])
-    return None
+def spans_in_jaeger(trace_id: str) -> list[dict[str, Any]] | None:
+    """The spans of one trace, in OTLP's JSON form, once both have arrived."""
+    _, body = call(f"{JAEGER}/api/v3/traces/{trace_id}")
+    spans = [
+        span
+        for resource in json.loads(body)["result"]["resourceSpans"]
+        for scope in resource["scopeSpans"]
+        for span in scope["spans"]
+    ]
+    # The request's span and the attempt's can arrive in different batches.
+    return spans if len(spans) >= 2 else None
+
+
+def run_ids_of(spans: list[dict[str, Any]]) -> list[str]:
+    return [
+        attribute["value"]["stringValue"]
+        for span in spans
+        for attribute in span.get("attributes", [])
+        if attribute["key"] == "sanvaya.run_id"
+    ]
 
 
 def main() -> None:
@@ -86,7 +99,7 @@ def main() -> None:
         )
         # An empty export is valid OTLP, and shows that the collector is listening.
         until("the collector", lambda: call(COLLECTOR, b"", "application/x-protobuf"))
-        until("Jaeger", lambda: call(f"{JAEGER}/api/services"))
+        until("Jaeger", lambda: call(f"{JAEGER}/api/v3/services"))
         sanvaya = [sys.executable, "-m", "sanvaya"]
         server = subprocess.Popen([*sanvaya, "up", "--config", str(config)])
         try:
@@ -97,16 +110,24 @@ def main() -> None:
                 f"{base}/v1/chat/completions", json.dumps(question).encode(), "application/json"
             )
             run_id = headers["x-sanvaya-run-id"]
-            spans = until("the trace in Jaeger", lambda: traced_spans(run_id))
+            reading = ["--config", str(config)]
+            shown = subprocess.run(
+                [*sanvaya, "passport", "show", run_id, *reading],
+                check=True,
+                capture_output=True,
+            )
+            # The Passport names its trace. Jaeger must have that one.
+            trace_id = json.loads(shown.stdout)["replay"]["trace_id"]
+            spans = until("the trace in Jaeger", lambda: spans_in_jaeger(trace_id))
         finally:
             server.terminate()
             server.wait(timeout=30)
-        names = sorted(span["operationName"] for span in spans)
+        names = sorted(span["name"] for span in spans)
         if names != ["chat m", "chat stand-in"]:
             raise SystemExit(f"unexpected spans in Jaeger: {names}")
-        subprocess.run(
-            [*sanvaya, "passport", "verify", run_id, "--config", str(config)], check=True
-        )
+        if run_ids_of(spans) != [run_id]:
+            raise SystemExit("the trace does not name the run")
+        subprocess.run([*sanvaya, "passport", "verify", run_id, *reading], check=True)
     sys.stdout.write(f"OK: Jaeger has the trace of run {run_id}, with spans {names}\n")
 
 

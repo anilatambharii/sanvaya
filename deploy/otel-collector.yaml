@@ -12,7 +12,7 @@ processors:
     timeout: 1s
 
 exporters:
-  otlp:
+  otlp_grpc:
     endpoint: jaeger:4317
     tls:
       insecure: true # between two containers on the private Compose network
@@ -22,4 +22,4 @@ service:
     traces:
       receivers: [otlp]
       processors: [batch]
-      exporters: [otlp]
+      exporters: [otlp_grpc]
