@@ -23,6 +23,9 @@ classifiers = [
 dependencies = [
     "fastapi>=0.142.2,<1",
     "httpx>=0.28.1,<1",
+    "keelgate[otlp]>=0.3.2,<0.4",
+    "opentelemetry-sdk>=1.45.2,<2",
+    "opentelemetry-semantic-conventions==0.66b2",
     "pydantic>=2.13.5,<3",
     "pyyaml>=6.0.3,<7",
     "uvicorn>=0.54,<1",
