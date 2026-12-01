@@ -7,19 +7,17 @@ user may paste a key into the wrong field.
 from enum import StrEnum
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 
+from sanvaya.config.base import FilePath, ModelName, Name, StrictModel
 from sanvaya.config.network import check_endpoint_url, is_cleartext_remote, is_loopback_host
-
-Name = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")]
-ModelName = Annotated[str, Field(min_length=1, max_length=256, pattern=r"^\S+$")]
-FilePath = Annotated[str, Field(min_length=1)]
-
-
-class StrictModel(BaseModel):
-    """Base model: immutable, no unknown keys, no input echoed in errors."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
+from sanvaya.config.spending import (
+    BudgetConfig,
+    CacheConfig,
+    PriceConfig,
+    ScopeKind,
+    StoreConfig,
+)
 
 
 class SecretRef(StrictModel):
@@ -111,6 +109,9 @@ class ProviderConfig(StrictModel):
     ca_bundle: FilePath | None = None
     # Claude needs an output limit on every request. This one applies when a client sends none.
     default_max_tokens: Annotated[int, Field(ge=1)] | None = None
+    # With a store, Sanvaya asks a stream to report its token use. Turn this off for a server
+    # that refuses 'stream_options'; each stream is then charged an estimate.
+    stream_usage: bool = True
 
     @field_validator("base_url")
     @classmethod
@@ -128,6 +129,8 @@ class ProviderConfig(StrictModel):
             raise ValueError("type 'openai_compatible' needs a base_url")
         if not compatible and self.api_key is None:
             raise ValueError(f"type '{self.type.value}' needs an api_key reference")
+        if not compatible and not self.stream_usage:
+            raise ValueError("stream_usage can only be turned off for 'openai_compatible'")
         if not compatible and self.allow_insecure_http:
             raise ValueError("allow_insecure_http is only allowed for 'openai_compatible'")
         if (
@@ -159,6 +162,7 @@ class RouteConfig(StrictModel):
     retries: Annotated[int, Field(ge=0, le=5)] = 1
     timeout_seconds: Annotated[float, Field(gt=0, le=3600)] = 600
     total_timeout_seconds: Annotated[float, Field(gt=0, le=7200)] = 900
+    cache: CacheConfig | None = None  # off unless set
 
     @model_validator(mode="after")
     def _targets_differ(self) -> Self:
@@ -174,6 +178,9 @@ class Config(StrictModel):
     client_keys: tuple[ClientKeyConfig, ...] = ()
     providers: Annotated[dict[Name, ProviderConfig], Field(min_length=1)]
     routes: Annotated[tuple[RouteConfig, ...], Field(min_length=1)]
+    store: StoreConfig | None = None
+    prices: tuple[PriceConfig, ...] = ()
+    budgets: tuple[BudgetConfig, ...] = ()
 
     @model_validator(mode="after")
     def _references_resolve(self) -> Self:
@@ -207,3 +214,49 @@ class Config(StrictModel):
         if mode is TlsMode.PROXY and not self.client_keys:
             raise ValueError("server.tls.mode 'proxy' needs at least one client key")
         return self
+
+    @model_validator(mode="after")
+    def _spending_is_complete(self) -> Self:
+        needs_store = self.prices or self.budgets or any(r.cache for r in self.routes)
+        if needs_store and self.store is None:
+            raise ValueError("prices, budgets and route caches need 'store' to be set")
+        priced = {(price.provider, price.model) for price in self.prices}
+        if len(priced) != len(self.prices):
+            raise ValueError("a provider model has two prices")
+        if any(price.provider not in self.providers for price in self.prices):
+            raise ValueError("a price names a provider that is not defined")
+        if len({budget.name for budget in self.budgets}) != len(self.budgets):
+            raise ValueError("budget names must be unique")
+        for budget in self.budgets:
+            routes = self._routes_under(budget)
+            if routes is None:
+                kind = budget.scope[0].value
+                raise ValueError(f"budget '{budget.name}' names a {kind} that is not defined")
+            # Without a price, spending cannot be counted, so a limit would not hold.
+            for route in routes:
+                for target in route.targets:
+                    if (target.provider, target.model) not in priced:
+                        raise ValueError(
+                            f"budget '{budget.name}' covers route '{route.model}', so "
+                            f"'{target.provider}/{target.model}' needs a price "
+                            "(use 0 for a model that costs nothing)"
+                        )
+        return self
+
+    def _routes_under(self, budget: BudgetConfig) -> list[RouteConfig] | None:
+        """The routes whose spending a budget can count, or ``None`` if its scope is unknown."""
+        kind, value = budget.scope
+        if kind is ScopeKind.ROUTE:
+            return [route for route in self.routes if route.model == value] or None
+        keys = [
+            key
+            for key in self.client_keys
+            if (key.name if kind is ScopeKind.KEY else key.team) == value
+        ]
+        if not keys:
+            return None
+        return [
+            route
+            for route in self.routes
+            if any(key.routes is None or route.model in key.routes for key in keys)
+        ]

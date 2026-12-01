@@ -18,6 +18,8 @@ ANSWER_TIMEOUT = httpx.Timeout(None, connect=CONNECT_TIMEOUT)
 # A stream that sends nothing at all for this long is taken to be dead.
 STREAM_TIMEOUT = httpx.Timeout(None, connect=CONNECT_TIMEOUT, read=600.0)
 MAX_UPSTREAM_MESSAGE = 2000
+# No connection was made, so the provider never saw the request.
+_NEVER_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 
 
 def new_client(
@@ -86,10 +88,14 @@ class UpstreamHttp:
             ) as response:
                 if response.status_code != 200:  # noqa: PLR2004
                     await response.aread()
-                    raise self._refusal(response)
+                    refusal = self._refusal(response)
+                    # Our reading: a provider does not bill a call that it answers with an
+                    # error status.
+                    refusal.may_have_cost = False
+                    raise refusal
                 yield response
-        except httpx.TimeoutException:
-            raise timed_out() from None
+        except httpx.TimeoutException as exc:
+            raise timed_out(may_have_cost=not isinstance(exc, _NEVER_SENT)) from None
         except httpx.HTTPError as exc:
             # The class name says what failed. The text could hold a URL, so it is left out.
             raise ProviderError(
@@ -97,6 +103,7 @@ class UpstreamHttp:
                 f"Could not complete the request to the provider ({type(exc).__name__}).",
                 code="upstream_connection_error",
                 retryable=True,
+                may_have_cost=not isinstance(exc, _NEVER_SENT),
             ) from None
 
     def _refusal(self, response: httpx.Response) -> ProviderError:
