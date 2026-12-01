@@ -55,10 +55,19 @@ routes:
     # total_timeout_seconds: 900
     # cache: {ttl_seconds: 3600}   # reuse answers to identical requests
 
-# Spend records, budgets and the cache are off unless 'store' is set. See docs/CONFIG.md.
-# The file holds cached answers as they are. It must be outside any Git repository.
+# Spend records, budgets, the cache and Agent Passports are off unless 'store' is set.
+# See docs/CONFIG.md and docs/PASSPORT.md. The file holds cached answers as they are and, by
+# default, a redacted copy of every request. It must be outside any Git repository.
 # store:
 #   sqlite_path: ~/.sanvaya/sanvaya.db
+#   # audit_path: ~/.sanvaya/sanvaya.db.audit
+
+# passports:
+#   content: redacted   # or hash_only, which copies no part of a request
+
+# Traces are sent nowhere unless this is set. deploy/compose.yaml runs a collector here.
+# telemetry:
+#   traces_url: http://127.0.0.1:4318/v1/traces
 
 # Sanvaya has no built-in prices. These numbers are placeholders: enter your provider's.
 # prices:

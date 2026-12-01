@@ -1,16 +1,18 @@
 # Threat model
 
-**Status: incomplete.** It covers what is built through milestone M4. It is updated whenever a
+**Status: incomplete.** It covers what is built through milestone M5. It is updated whenever a
 milestone adds a way to attack Sanvaya. It has **not** had an independent review.
 
 ## What is built
 
 Configuration loading, secret resolution, client authentication, TLS for incoming connections,
 exposure approval, `GET /healthz`, `GET /v1/models`, chat completions and embeddings for
-OpenAI, OpenAI-compatible, Anthropic and Gemini providers, spend records, budgets and an exact
-cache. On disk, Sanvaya stores exposure approvals and their log. With a `store`, it also keeps a
+OpenAI, OpenAI-compatible, Anthropic and Gemini providers, spend records, budgets, an exact
+cache, Agent Passports for requests with a hash-chained audit log, and OpenTelemetry traces sent
+to a configured collector. On disk, Sanvaya stores exposure approvals and their log. With a `store`, it also keeps a
 SQLite file with spend records, budget totals and, for routes with a cache, **answers as they
-are**. It does not log prompts or answers. For Claude and Gemini routes it keeps
+are**. The same file holds a Passport for each request, with a redacted copy of the request
+unless `hash_only` is set. It does not log prompts or answers. For Claude and Gemini routes it keeps
 each turn that asks for tools **in memory** for a while, including the model's text, its tool call
 arguments and its reasoning data.
 
@@ -26,8 +28,11 @@ arguments and its reasoning data.
 | Kept tool turns | They can hold personal or secret data from a conversation |
 | Cached answers | They can hold anything a model said, including personal or secret data |
 | Spend records and budget totals | They decide whether a request may spend money, and show who used what |
+| Agent Passports | They hold copies of requests, and are the record of what happened |
+| Audit log | It is what shows that a Passport or an approval record was not edited |
+| Traces and collector token | Traces show who used which model and when. The token lets someone write to the collector |
 
-Traces, Agent Passports and agent actions are not handled yet.
+Agent actions are not handled yet.
 
 ## Who we trust
 
@@ -35,6 +40,7 @@ Traces, Agent Passports and agent actions are not handled yet.
   environment, the host and its administrators, a reverse proxy in `proxy` mode, and **every
   program that runs as the same user**, because it could write an exposure approval.
 - **Not trusted:** the network, anyone without a valid client key, and web pages.
+- **Trusted:** the trace collector the operator configures, and whoever can read it.
 - **Partly trusted:** providers. They see prompts and answers. Sanvaya limits what a bad or
   broken one can do to it, but does not check what an answer says.
 
@@ -48,7 +54,7 @@ changing `base_url`. Review changes to it as you would review code.
 | T1 | Others reach an unprotected server | Beyond loopback, start-up needs a client key, a TLS mode and an approval | In `proxy` mode nothing checks that a proxy exists or that only it can reach the port |
 | T2 | Traffic to the server is read or changed | Built-in TLS 1.2 or later, with no plain HTTP on the same port | Loopback traffic may be unencrypted. Certificate expiry and host names are not checked at start-up. No mutual TLS |
 | T3 | A web page uses a local server that has no keys | Requests with a non-loopback `Host` or `Origin` are refused | Any local program or user can still use it. Configure client keys on shared machines |
-| T4 | Client keys are guessed or timed | At least 32 characters, held as SHA-256 digests, compared in constant time | Length does not prove randomness. No rate limit or lockout |
+| T4 | Client keys are guessed or timed | At least 32 characters, compared as SHA-256 digests in constant time. Their values are also held in memory, only to remove them from what is written down or sent | Length does not prove randomness. No rate limit or lockout |
 | T5 | A client key is stolen | A key can be limited to some routes | No expiry. Removing a key needs a restart |
 | T6 | A client is given a provider key | Start-up refuses a client key equal to a configured provider key | Other secrets reused as client keys are not detected |
 | T7 | Secrets leak through errors or output | The file holds references only. Errors do not repeat file contents or values. Secrets are hidden when printed in code. Tests plant fake secrets and look for them | An environment variable name or a settings key you type can appear in an error. A secret typed in either place could be shown |
@@ -75,7 +81,14 @@ changing `base_url`. Review changes to it as you would review code.
 | T28 | Spending goes past a hard budget | Budget is checked and held in one transaction before each provider call, including retries and fallbacks. Unknown outcomes are charged the whole hold. If the budget cannot be checked, the request is refused | **Not an exact cap.** The estimate can be low, some charges are not counted, error statuses are assumed free, and a crash drops its hold. A client can choose features that cost more than their tokens. See [budgets](CONFIG.md#how-a-budget-is-checked) |
 | T29 | One caller uses up a shared budget so that others are refused | Budgets can be set per key | No rate limit. A request with a very large output limit holds that much while it runs |
 | T30 | Spend records or totals are changed or lost | None beyond file permissions | Anyone who can write the file can reset a budget or plant a cached answer. Records are not signed or chained. A write that fails after an answer is only logged |
+| T31 | Personal or secret data is read from Passports | Configured keys are removed by exact value, and common key and personal data formats by pattern, before a copy is saved. Answers are not copied. `hash_only` copies nothing. The file rules in T26 apply | **Redaction misses things,** such as names, addresses, passwords, unfamiliar keys and encoded data. Not encrypted. Never deleted, and no erasure. A hash lets someone test a guess at a whole request. Anyone who can read the file sees every team's records |
+| T32 | A Sanvaya key reaches a span, log, Passport or cache row, for example when a provider repeats it | Configured keys are removed from spans and Passports, and an answer that holds one, or text shaped like a key, is not cached. Spans and logs carry no prompts or answers, and logged error codes are Sanvaya's own. An end-to-end test plants every kind of configured key and searches spans, logs and both database files | A key that is split, encoded or altered is not found, and a provider key or header value shorter than 8 characters is not searched for. Logs written by libraries are not filtered. Provider error messages are still passed to the client, with that provider's key removed. The test uses simulated providers and covers the requests it makes |
+| T33 | Someone changes the record of what happened | A finished Passport is not rewritten by Sanvaya, and its hash goes into a hash-chained audit log, checked by `passport verify`. Approval events go in the same log | **Removing the end of a chain with its records, deleting a record, or rebuilding both files is not detected.** Not signed, and no outside anchor. If the chain cannot be written, the record is saved unsealed and the failure only logged |
+| T34 | Requests go unrecorded | With a store, a request is refused unless its starting record is saved. A crash leaves it `incomplete` | Without a store nothing is recorded. A record whose end cannot be saved stays `incomplete` although the client got the answer |
+| T35 | Traces send data somewhere unintended, or are read or changed on the way | Nothing is sent without `telemetry`. One configured address, with `https://` unless loopback or an explicit exception. Certificates verified, redirects not followed, proxy, netrc and `OTEL_EXPORTER_*` variables ignored. A test records every connection of a running gateway | The test sees connections made through Python's sockets, not by compiled code. Other `OTEL_*` variables can add labels, change sampling or switch tracing off. Team, key, route and model names are in traces. Dropped batches are only logged |
+| T36 | A client makes redaction use so much time that others wait | Only requests up to 256 KiB and 64 levels are copied, and every pattern has a bounded repeat. Redaction runs off the event loop. A test times long awkward inputs | Redaction still takes time, up to about a second for the worst input tried on the development machine. Hashing and parsing grow with the request size limit. No rate limit |
+| T37 | The local trace tools are reached from another machine | Every published port in the Compose file names `127.0.0.1`, and a test fails otherwise | Neither tool asks for a password, so any local user can read traces. What Docker really exposes depends on its version and settings, which are not checked |
 
 ## Not covered yet
 
-Guardrails on prompts and answers, telemetry, Agent Passports, Postgres and agent tools. Each is added here in the milestone that builds it.
+Guardrails on prompts and answers, Postgres and agent tools. Each is added here in the milestone that builds it.
