@@ -4,9 +4,10 @@ Keys this server was given are removed wherever they appear, by their exact valu
 they are very short. Other keys and personal data are found by patterns, which miss things:
 names, addresses and unfamiliar key formats get through.
 
-Keelgate's ``Redactor`` does the work, with patterns of our own. Several of its default
-patterns take time that grows with the square of the length of ordinary text, so each pattern
-here has a bounded repeat.
+Keelgate's ``Redactor`` does the work, with its own default patterns and a few more here for
+formats it does not cover. No repeat is capped, so a secret of any length is removed whole.
+Keelgate keeps the time linear for the patterns that could otherwise take far longer on long
+text. Each pattern added here starts with fixed text, which keeps it linear too.
 """
 
 import re
@@ -27,35 +28,33 @@ MIN_KNOWN_LENGTH = 8
 
 Pattern = tuple[str, re.Pattern[str]]
 
-KEY_PATTERNS: tuple[Pattern, ...] = (
-    ("api_key", re.compile(r"\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,512}")),
-    ("google_key", re.compile(r"\bAIza[A-Za-z0-9_-]{30,128}")),
-    ("hugging_face", re.compile(r"\bhf_[A-Za-z0-9]{30,128}")),
-    ("github", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,255}|github_pat_[A-Za-z0-9_]{30,255})")),
-    ("slack", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,255}")),
-    ("aws_key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
-    (
-        "jwt",
-        re.compile(r"\beyJ[A-Za-z0-9_-]{8,2048}\.[A-Za-z0-9_-]{8,4096}\.[A-Za-z0-9_-]{8,1024}"),
-    ),
-    ("bearer", re.compile(r"(?i)\bbearer\s{1,8}[A-Za-z0-9._~+/=-]{16,4096}")),
+# Keelgate's patterns. They go first: a pattern added after them cannot cut up a secret that
+# one of theirs would have removed whole.
+KEELGATE_PATTERNS: tuple[Pattern, ...] = Redactor().patterns
+_KEELGATE_KEY_NAMES = frozenset(
+    {"api_key", "aws_key", "jwt", "bearer", "google_api_key", "hugging_face_token"}
+)
+if not {name for name, _ in KEELGATE_PATTERNS} >= _KEELGATE_KEY_NAMES:
+    # A Keelgate release that renamed a pattern would leave keys out of the cache check.
+    raise ImportError("this version of Keelgate does not have the key patterns Sanvaya needs")
+
+# Formats Keelgate does not cover. The private key pattern ends at its END line, or at the end
+# of the text if there is none, so that a copy cut short leaves no part of the key behind.
+EXTRA_KEY_PATTERNS: tuple[Pattern, ...] = (
+    ("github", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})")),
+    ("slack", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}")),
+    ("aws_temporary_key", re.compile(r"\bASIA[0-9A-Z]{16}\b")),
     (
         "private_key",
         re.compile(
             r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----"
-            r"(?:[A-Za-z0-9+/=\s\\]{0,16384}-----END [A-Z ]{0,40}PRIVATE KEY-----)?"
+            r"[\s\S]*?(?:-----END [A-Z ]{0,40}PRIVATE KEY-----|\Z)"
         ),
     ),
 )
 
-PERSONAL_PATTERNS: tuple[Pattern, ...] = (
-    ("email", re.compile(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}")),
-    ("ssn", re.compile(r"(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)")),
-    (
-        "phone",
-        re.compile(r"(?<![\w.])(?:\+?\d{1,3}[ .-]?)?(?:\(\d{3}\)|\d{3})[ .-]\d{3}[ .-]\d{4}(?!\d)"),
-    ),
-    ("iban", re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b")),
+_KEY_PATTERNS = (
+    tuple(p for p in KEELGATE_PATTERNS if p[0] in _KEELGATE_KEY_NAMES) + EXTRA_KEY_PATTERNS
 )
 
 # Span attributes whose values Sanvaya makes itself. A run of digits inside a random id can
@@ -81,10 +80,11 @@ class Scrubber:
         values = {secret.get_secret_value() for secret in known}
         searched = (value for value in values if len(value) >= MIN_KNOWN_LENGTH)
         self._known = tuple(sorted(searched, key=len, reverse=True))
-        patterns = tuple(("configured", re.compile(re.escape(v))) for v in self._known)
+        configured = tuple(("configured", re.compile(re.escape(v))) for v in self._known)
         self._redactor = _SpanRedactor(
-            patterns=patterns + KEY_PATTERNS + PERSONAL_PATTERNS, replacement=REPLACEMENT
+            patterns=configured + KEELGATE_PATTERNS + EXTRA_KEY_PATTERNS, replacement=REPLACEMENT
         )
+        self._keys = Redactor(patterns=_KEY_PATTERNS, replacement=REPLACEMENT, redact_cards=False)
 
     @property
     def redactor(self) -> Redactor:
@@ -111,7 +111,7 @@ class Scrubber:
         """True if JSON text holds a configured key, or something shaped like a key."""
         if any(value in text or _in_json(value) in text for value in self._known):
             return True
-        return any(pattern.search(text) for _, pattern in KEY_PATTERNS)
+        return self._keys.text(text) != text
 
 
 def _in_json(value: str) -> str:

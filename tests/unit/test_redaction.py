@@ -97,7 +97,25 @@ def test_ordinary_text_and_personal_data_do_not_count_as_a_key() -> None:
 
 @pytest.mark.parametrize(
     "unit",
-    ["a", "eyJ-", "bearer ", "a.", "a@", "1 ", "sk-", "+1 555 ", "AB12", "-----BEGIN "],
+    [
+        "a",
+        "eyJ-",
+        "eyJa.",
+        "bearer ",
+        "a.",
+        "a@",
+        "1 ",
+        "sk-",
+        "+1 555 ",
+        "AB12",
+        "AIza",
+        "ghp_",
+        "xoxb-",
+        "ASIA",
+        "-----BEGIN ",
+        "-----BEGIN " + "PRIVATE KEY-----",
+        "-----BEGIN " + "PRIVATE KEY-----\n-----END PRIVATE KEY-----",
+    ],
 )
 def test_long_awkward_text_is_handled_quickly(unit: str) -> None:
     text = unit * (256 * 1024 // len(unit))
@@ -106,6 +124,44 @@ def test_long_awkward_text_is_handled_quickly(unit: str) -> None:
     SCRUBBER.holds_key(text)
     # Generous, so that a slow machine passes. A pattern with quadratic time takes minutes.
     assert time.perf_counter() - started < 20
+
+
+def _jwt(payload: int) -> str:
+    return "eyJ" + "h" * 20 + ".eyJ" + "Q" * payload + "." + "s" * 43
+
+
+# Fake secrets built to be far longer than any real one. None of the filler may be left.
+@pytest.mark.parametrize(
+    "secret",
+    [
+        _jwt(5_000),
+        "Bearer " + _jwt(5_000),
+        "Bearer " + "Q" * 5_000,
+        "sk-" + "Q" * 600,
+        "AIza" + "Q" * 600,
+        "hf_" + "Q" * 600,
+        "ghp_" + "Q" * 600,
+        "github_pat_" + "Q" * 600,
+        "xoxb-" + "Q" * 600,
+        "someone@" + "Q" * 300 + ".com",
+        "-----BEGIN "
+        + "PRIVATE KEY-----\n"
+        + "\n".join(["Q" * 64] * 400)
+        + "\n-----END PRIVATE KEY-----",
+        # An encrypted key has header lines, and a copy may be cut off before its end line.
+        "-----BEGIN RSA " + "PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n\n" + "Q" * 3_000,
+    ],
+    ids=lambda secret: f"{secret[:14]!r}-{len(secret)}",
+)
+def test_a_very_long_secret_leaves_nothing_behind(secret: str) -> None:
+    for text in (secret, f"before {secret}", f"before {secret} after"):
+        assert "Q" not in SCRUBBER.text(text)
+        assert SCRUBBER.holds_key(text) or "@" in secret
+
+
+def test_a_long_configured_key_is_removed_whole() -> None:
+    key = "Q" * 6_000
+    assert "Q" not in Scrubber([SecretStr(key)]).text(f"a {key} b")
 
 
 def test_a_short_placeholder_key_does_not_wreck_ordinary_text() -> None:
