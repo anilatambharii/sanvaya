@@ -1,8 +1,9 @@
 """A gateway in front of a scripted provider, for tests of the translating adapters."""
 
 import asyncio
+import inspect
 import json
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 import httpx
@@ -36,6 +37,8 @@ class MockedGateway:
     ) -> None:
         self.requests: list[httpx.Request] = []
         self.answers: list[httpx.Response] = []
+        # What the provider does with a request. A test may replace it, also with a coroutine.
+        self.respond: Callable[[httpx.Request], Any] = lambda _: self.answers.pop(0)
         keys = [
             client_key_entry(),
             {"name": "other", "team": "elsewhere", "secret": {"env": "OTHER_KEY"}},
@@ -59,9 +62,13 @@ class MockedGateway:
         settings = load_settings(write_config(data), {**ENV, "OTHER_KEY": OTHER_CLIENT_KEY})
         self.app = create_app(settings, transport=lambda _: httpx.MockTransport(self._answer))
 
-    def _answer(self, request: httpx.Request) -> httpx.Response:
+    async def _answer(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
-        return self.answers.pop(0)
+        result = self.respond(request)
+        if inspect.isawaitable(result):
+            result = await result
+        response: httpx.Response = result
+        return response
 
     def post(
         self, body: dict[str, Any], *, path: str = "/v1/chat/completions", key: str = CLIENT_KEY
