@@ -32,7 +32,10 @@ async def read_json_object(request: Request, limit: int) -> dict[str, Any]:
             )
     try:
         value = json.loads(body, parse_constant=_refuse_constant)
-    except (ValueError, RecursionError):
+        # JSON can escape half of a surrogate pair. Such text cannot be sent on as UTF-8.
+        if b"\\u" in body or b"\xed" in body:
+            json.dumps(value, ensure_ascii=False).encode()
+    except (ValueError, RecursionError):  # UnicodeEncodeError is a ValueError
         raise RequestError(400, "The body is not valid JSON.", code="invalid_json") from None
     if not isinstance(value, dict):
         raise RequestError(400, "The body must be a JSON object.", code="invalid_request")
