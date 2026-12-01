@@ -1,9 +1,10 @@
-"""Budgets over real sockets, with the OpenAI SDK as the client.
+"""Budgets and Passports over real sockets, with the OpenAI SDK as the client.
 
 What a mock cannot show: that the SDK does not retry a budget refusal, and that a stream's
 charge is settled when the client goes away in the middle of it.
 """
 
+import json
 import sqlite3
 import time
 from collections.abc import Iterator
@@ -81,6 +82,15 @@ def eventually(path: Path, text: str, expected: list[tuple[Any, ...]]) -> None:
         time.sleep(0.05)
 
 
+def recorded(path: Path, status: str, reason: str, output_tokens: int) -> None:
+    """Wait for the one Passport to be finished, then check it."""
+    eventually(path, "SELECT status, stop_reason FROM passports", [(status, reason)])
+    ((body,),) = query(path, "SELECT body FROM passports")
+    passport = json.loads(body)
+    assert passport["stopped"]["tokens"]["output"] == output_tokens
+    assert passport["header"]["audit"] != "not applicable"
+
+
 def say(client: openai.OpenAI, model: str, **extra: Any) -> Any:
     messages: Any = [{"role": "user", "content": "hi"}]
     return client.chat.completions.create(model=model, messages=messages, **extra)
@@ -93,6 +103,7 @@ def test_the_sdk_does_not_retry_a_budget_refusal(write_config: WriteConfig, tmp_
         assert refused.value.code == "budget_exceeded"
         assert len(sent) == 1
         assert seen.requests == []
+        recorded(tmp_path / "s.db", "failed", "budget_exceeded", 0)
 
 
 @pytest.mark.parametrize("keys", [True, False], ids=["with-keys", "without-keys"])
@@ -106,6 +117,8 @@ def test_a_stream_is_recorded_when_it_completes(
         assert seen.requests[0][2]["stream_options"] == {"include_usage": True}
         eventually(path, "SELECT COUNT(*) FROM spend", [(1,)])
         eventually(path, "SELECT COUNT(*) FROM reservations", [(0,)])
+        ((tokens,),) = query(path, "SELECT output_tokens FROM spend")
+        recorded(path, "completed", "completed", tokens)
 
 
 @pytest.mark.parametrize("keys", [True, False], ids=["with-keys", "without-keys"])
@@ -121,6 +134,7 @@ def test_a_stream_the_client_leaves_is_charged_and_not_left_held(
         eventually(path, "SELECT output_tokens, usage_source FROM spend", [(500, "estimated")])
         eventually(path, "SELECT COUNT(*) FROM reservations", [(0,)])
         assert seen.stream_closed.wait(timeout=15)
+        recorded(path, "failed", "interrupted", 500)
 
 
 def test_a_client_that_leaves_before_reading_is_charged(
@@ -137,3 +151,4 @@ def test_a_client_that_leaves_before_reading_is_charged(
                 assert response.status_code == 200
         eventually(path, "SELECT output_tokens, usage_source FROM spend", [(70, "estimated")])
         eventually(path, "SELECT COUNT(*) FROM reservations", [(0,)])
+        recorded(path, "failed", "interrupted", 70)
