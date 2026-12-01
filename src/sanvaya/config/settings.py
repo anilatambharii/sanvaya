@@ -35,6 +35,7 @@ class Settings:
     tls_context: ssl.SSLContext | None
     certificate_sha256: str | None
     ca_contexts: Mapping[str, ssl.SSLContext]  # by provider name
+    store_path: Path | None
     warnings: tuple[str, ...]
 
 
@@ -63,6 +64,7 @@ class _Resolver:
         client_keys = self._client_keys({key.get_secret_value() for key in provider_keys.values()})
         tls_context = self._tls_context()
         self._check_providers()
+        store_path = self._store_path()
         if self._problems:
             raise ConfigError(self._problems)
         if not client_keys:
@@ -81,6 +83,7 @@ class _Resolver:
             tls_context=tls_context,
             certificate_sha256=self._certificate_sha256,
             ca_contexts=self._ca_contexts,
+            store_path=store_path,
             warnings=tuple(self._warnings),
         )
 
@@ -161,6 +164,19 @@ class _Resolver:
             return None
         self._certificate_sha256 = hashlib.sha256(cert.read_bytes()).hexdigest()
         return context
+
+    def _store_path(self) -> Path | None:
+        if self._config.store is None:
+            return None
+        path = resolve_path(self._config.store.sqlite_path, self._base_dir)
+        # It can hold cached answers, which are not redacted.
+        if is_inside_repository(path):
+            self._problems.append(f"store.sqlite_path: must be outside any Git repository: {path}")
+        elif path.is_dir():
+            self._problems.append(f"store.sqlite_path: is a directory: {path}")
+        elif path.exists():
+            self._warn_if_shared(path, "store.sqlite_path")
+        return path
 
     def _check_providers(self) -> None:
         for name, provider in self._config.providers.items():

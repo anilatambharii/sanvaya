@@ -83,7 +83,7 @@ ignore = [
 
 [tool.ruff.lint.flake8-type-checking]
 # Pydantic evaluates field annotations at runtime, so they must stay real imports.
-runtime-evaluated-base-classes = ["pydantic.BaseModel", "sanvaya.config.models.StrictModel"]
+runtime-evaluated-base-classes = ["pydantic.BaseModel", "sanvaya.config.base.StrictModel"]
 
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "parents"

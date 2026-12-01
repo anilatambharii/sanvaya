@@ -6,7 +6,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import AwareDatetime, Field, StringConstraints, model_validator
 
-from sanvaya.config.models import StrictModel
+from sanvaya.config.base import StrictModel
 from sanvaya.exposure.surface import Surface
 
 MAX_LIFETIME = timedelta(days=90)

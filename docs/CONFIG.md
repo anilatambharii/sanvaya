@@ -4,8 +4,8 @@ Sanvaya reads one file, `sanvaya.yaml`. Start from [the example](../examples/san
 file describes shape and types in [a JSON Schema](../schemas/sanvaya_config.v0.json). Rules that
 involve several fields are checked only by `sanvaya check`.
 
-This page covers what is built. Budgets, caching, telemetry and agents are **planned** and have no
-settings yet. Unknown settings are refused.
+This page covers what is built. Telemetry and agents are **planned** and have no settings yet.
+Unknown settings are refused.
 
 ```bash
 sanvaya check --config sanvaya.yaml
@@ -165,6 +165,7 @@ for Gemini's request shapes, its official Python SDK.
 | `allow_insecure_http` | Only for `openai_compatible`: permit `http://` to another machine |
 | `ca_bundle` | PEM file with certificate authorities. For this provider it **replaces** the usual trusted list |
 | `default_max_tokens` | Only for `anthropic`. The output limit when a request sets none. Default `16000` |
+| `stream_usage` | Default `true`. Only `openai_compatible` may set `false`. See [spend records](#spend-records) |
 
 Claude requires an output limit on every request. A higher limit allows longer answers, which can
 cost more. If an answer reaches the limit, its `finish_reason` is `length`. If a model allows less
@@ -205,6 +206,7 @@ routes:
 | `retries` | `1` | Extra attempts for **each** target, from 0 to 5 |
 | `timeout_seconds` | `600` | Longest one attempt may take: the whole answer, or for a stream, its first data. Up to 3600 |
 | `total_timeout_seconds` | `900` | Longest all attempts and waits may take before an answer starts. Up to 7200 |
+| `cache.ttl_seconds` | no cache | Turns on the [cache](#cache) for this route, from 1 second to 30 days |
 
 ```yaml
 routes:
@@ -262,6 +264,165 @@ and answers Sanvaya cannot read. That holds for a fallback target too.
 Each failed attempt is written to the server's standard error with the route, provider, model,
 error code, status and duration. It never includes prompts, answers or keys. Traces and Agent
 Passports that record attempts are **planned** (milestone M5).
+
+## `store`
+
+Sanvaya keeps spend records, budget totals and cached answers in a SQLite file. It keeps none of
+these unless you set `store`. `prices`, `budgets` and route caches need it. Postgres is
+**planned**.
+
+```yaml
+store:
+  sqlite_path: ~/.sanvaya/sanvaya.db
+```
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `sqlite_path` | required | The database file. It must be outside any Git repository |
+| `reservation_ttl_seconds` | `3600` | How long a [hold](#how-a-budget-is-checked) lasts if it is never ended, from 60 to 86400 |
+
+`up` creates the file and its tables, and updates the tables of an older version. It refuses a
+database written by a newer version. `check` does not open the database.
+
+**Protect this file.** Cached answers are stored as they are, without redaction or encryption. On
+Linux and macOS a new file can be read by its owner only. Windows permissions are not set or
+checked. Use a local disk, not a network share. Sanvaya does not delete old spend records.
+
+## `prices`
+
+What each provider model costs, in US dollars per million tokens. **Sanvaya has no built-in
+prices.** You enter them from your provider's price list and keep them current. Sanvaya adds
+nothing to them. A price is matched on the exact provider name and model name.
+
+```yaml
+prices:
+  - provider: openai
+    model: replace-with-a-model-name
+    input_usd_per_million: 1.00        # placeholder, not a real price
+    output_usd_per_million: 2.00       # placeholder, not a real price
+    cached_input_usd_per_million: 0.50 # optional; the input price if left out
+    max_output_tokens: 4000            # optional; see below
+```
+
+Enter `0` for a model that costs nothing, such as one you run yourself.
+
+### Spend records
+
+With a `store`, every provider call that cost something, or may have, adds one row to the
+`spend` table: the time, client key name, team, route, provider, model, token counts, cost in
+millionths of a dollar and where the counts came from. The row holds no prompt, answer or key
+value. A model without a price has its tokens recorded and no cost. There is no command or
+dashboard for reports yet. You can query the table with any SQLite tool.
+
+| What happened | Recorded |
+|---|---|
+| The provider answered and reported its token use | Those counts (`usage_source` = `provider`) |
+| It answered without usable token counts | The whole hold (`estimated`) |
+| A timeout, a lost connection, an unreadable answer, a broken stream or a client that left a stream | The whole hold, or the reported counts if a stream had sent them (`estimated` or `provider`) |
+| An HTTP error status or a redirect | Nothing |
+| The request never reached the provider | Nothing |
+
+The last two rows are our reading of how providers bill. If a provider charges for a call that
+ends in an error status, Sanvaya's total will be **lower** than your bill. Where the outcome is
+unknown, the total is likely to be **higher**. Each retry and fallback is recorded on its own.
+
+For a stream, Sanvaya asks the provider to report token use (`stream_options.include_usage`). If
+your application did not ask, the event that carries only usage is removed. With OpenAI-format
+providers, other events may then carry `"usage": null`. If an OpenAI-compatible server refuses
+`stream_options`, set `stream_usage: false` on it. Its streams are then charged the whole hold.
+
+## `budgets`
+
+A limit on spending for one client key, one team or one route. Budgets for agents are
+**planned**.
+
+```yaml
+budgets:
+  - name: platform-month
+    team: platform      # exactly one of: key, team, route
+    period: month       # day, month or total
+    limit_usd: 50
+    mode: hard          # hard (default) or soft
+```
+
+Days and months are counted in UTC. Every budget that applies to a request must have room. A key
+or team budget needs `client_keys`. **Every model a budget can cover needs a price**, including
+fallback targets. Otherwise Sanvaya does not start.
+
+- **`hard`:** a request without room gets 429 with code `budget_exceeded`, before any provider is
+  called. The answer carries `x-should-retry: false`, which the OpenAI Python SDK obeys.
+- **`soft`:** the request goes ahead. The answer carries `x-sanvaya-budget-warning` with the
+  budget names, and the server logs a warning.
+
+A call that costs nothing is allowed even when a budget is used up. A fallback target without
+room is passed over, and you get the last error from a provider.
+
+### How a budget is checked
+
+Before each provider call, Sanvaya **holds** an estimate of its cost. Checking the budget and
+making the hold happen in one database transaction, so requests arriving together cannot take the
+same room. After the call, the hold is replaced by what was used.
+
+The estimate is:
+
+- **Input:** the size of the request in bytes, divided by 3. Embedding input sent as token numbers
+  is counted exactly.
+- **Output:** the request's `max_tokens` or `max_completion_tokens`, times `n`. If it sets
+  neither: the `default_max_tokens` Sanvaya sends to Claude, otherwise the price's
+  `max_output_tokens`, otherwise 16000.
+
+**A hard limit is not an exact cap. Your bill can go over it.**
+
+- The input estimate can be too low, for example for images given as links, or for text that a
+  provider splits into more tokens than expected. Tokens that a provider adds itself are not
+  seen.
+- If a request sets no output limit, an OpenAI-format model may write more than was held. Send
+  `max_tokens`, or set `max_output_tokens` to the most the model can write.
+- Charges that are not per token, such as provider-side tools, are not counted. Neither are other
+  price levels, such as a different service tier or a price for writing to a provider's cache.
+- A hold that expires stops counting. This happens after a crash, which also means that call is
+  never recorded. It can also happen to a stream that runs longer than the hold. Such a stream is
+  still recorded when it ends.
+
+The estimate can also be much **higher** than the real cost, so a nearly used budget refuses
+requests that would have fitted. Setting `max_tokens` makes holds smaller. Images sent inside
+the request are counted by their size in bytes, which makes very large holds.
+
+Totals are kept by key, team and route **names**, for every day, month and in all. A budget you
+add later counts what was already spent under that name, for priced models, since the store was
+set up. A renamed key, team or route starts from zero. Use **one server process**. Sharing a
+budget between servers is not supported.
+
+**If the database fails** and a hard budget applies, the request is refused with 503
+`store_unavailable`. Otherwise it goes ahead. If a record cannot be saved after the provider has
+answered, you still get the answer, and the server logs the record that was lost.
+
+## Cache
+
+A route with `cache` answers a repeated request from the store. It is off unless you set it.
+
+```yaml
+routes:
+  - model: default
+    targets: [{provider: openai, model: replace-with-a-model-name}]
+    cache: {ttl_seconds: 3600}
+```
+
+- **Exact matches only.** The same team, route and first target, and the same request fields and
+  values. The order of fields does not matter. A semantic cache is **planned**.
+- **Teams never share answers.** Keys in the same team do. With no client keys, all local users
+  share one cache.
+- **Kept:** embeddings, and chat answers that finished with `stop`. **Not kept:** streams, tool
+  calls, cut-off or filtered answers, errors, answers from a fallback target and answers over
+  1 MiB.
+- A hit calls no provider, records no spend and works even when a budget is used up. Its `usage`
+  field is the one from the first call.
+- `x-sanvaya-cache` on an answer says `hit` or `miss`.
+- A repeated request gets **the same answer**, even if the model would vary it or the provider has
+  since updated the model. Turn the cache on only where that is right. A client cannot ask to skip
+  it.
+- There is no total size limit. Expired answers are removed when a new one is saved. To empty the
+  cache, delete the rows of the `cache` table.
 
 ## Requests and errors
 
@@ -333,6 +494,8 @@ it. Know these limits:
 | 400 | `unsupported_parameter`, `unsupported_operation` | The route's provider cannot do this through Sanvaya |
 | 400 | `tool_state_unavailable`, `tool_turn_changed` | See [tool use](#tool-use-with-claude-and-gemini) |
 | 429 | `upstream_rate_limited` | The provider's rate limit. `Retry-After` is passed on |
+| 429 | `budget_exceeded` | A hard [budget](#budgets) has no room for the request |
+| 503 | `store_unavailable` | A hard budget could not be checked, so no provider was called |
 | other 4xx | `upstream_refused` | The provider refused the request. Its message is passed on, with its key removed |
 | 502 | `upstream_auth_error` | The provider refused **Sanvaya's** key or access |
 | 502 | `upstream_error`, `upstream_connection_error`, `upstream_bad_response` | The provider failed, could not be reached, or gave an unusable answer or a redirect |

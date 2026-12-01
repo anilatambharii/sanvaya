@@ -10,6 +10,8 @@ from starlette.exceptions import HTTPException
 
 from sanvaya import __version__
 from sanvaya._brand import PRODUCT_NAME, SLUG
+from sanvaya.budgets import Meter
+from sanvaya.cache import ExactCache
 from sanvaya.config.settings import ClientKey, Settings
 from sanvaya.exposure import ExposureError, ExposureGuard, needs_approval, surface_of
 from sanvaya.gateway import guards
@@ -19,6 +21,7 @@ from sanvaya.gateway.errors import AuthenticationError, error_response
 from sanvaya.gateway.inference import Inference
 from sanvaya.providers import ProviderError, ToolStateStore, TransportFactory, build_providers
 from sanvaya.routing import Router
+from sanvaya.store import SqliteStore
 
 
 class Health(BaseModel):
@@ -51,15 +54,23 @@ def create_app(
     """
     if needs_approval(settings) and (exposure is None or exposure.surface != surface_of(settings)):
         raise ExposureError("these settings reach beyond this machine and are not approved")
-    # The interactive docs and OpenAPI routes would be unauthenticated, so they are off.
+    meter = cache = None
+    if settings.store_path is not None:
+        store = SqliteStore(settings.store_path)
+        store.open()
+        meter = Meter(store, settings.config)
+        cache = ExactCache(store)
     providers = build_providers(settings, transport)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
+        if meter is not None:
+            await meter.drain()  # spend records still being written
         for provider in providers.values():
             await provider.aclose()
 
+    # The interactive docs and OpenAPI routes would be unauthenticated, so they are off.
     app = FastAPI(
         title=PRODUCT_NAME,
         version=__version__,
@@ -72,7 +83,9 @@ def create_app(
     tool_state = ToolStateStore(
         ttl_seconds=held.ttl_seconds, max_bytes_per_team=held.max_bytes_per_team
     )
-    inference = Inference(settings, providers, tool_state, router or Router())
+    inference = Inference(
+        settings, providers, tool_state, router or Router(), meter=meter, cache=cache
+    )
     limit = settings.config.server.max_request_bytes
 
     # The one added last runs first.
@@ -102,7 +115,9 @@ def create_app(
 
     @app.exception_handler(ProviderError)
     async def on_provider_error(_: Request, exc: ProviderError) -> Response:
-        headers = None if exc.retry_after is None else {"Retry-After": exc.retry_after}
+        headers = dict(exc.headers)
+        if exc.retry_after is not None:
+            headers["Retry-After"] = exc.retry_after
         return error_response(
             exc.status, exc.message, error_type=exc.error_type, code=exc.code, headers=headers
         )

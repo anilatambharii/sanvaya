@@ -12,6 +12,7 @@ from sanvaya.cli.output import err, out
 from sanvaya.config import ConfigError, Settings, load_settings
 from sanvaya.exposure import ApprovalStore, ExposureError
 from sanvaya.gateway import base_url, build_server
+from sanvaya.store import StoreError
 
 _EXPOSE_ACTIONS = (
     ("approve", "approve access from beyond this machine (asks you in a terminal)"),
@@ -55,7 +56,16 @@ def _report(settings: Settings, approvals: ApprovalStore) -> None:
         out(f"provider:    {name} ({provider.type.value}), key: {key}")
     for route in config.routes:
         targets = " then ".join(f"{t.provider}/{t.model}" for t in route.targets)
-        out(f"route:       {route.model} -> {targets} (retries: {route.retries})")
+        cache = "" if route.cache is None else f", cache: {route.cache.ttl_seconds}s"
+        out(f"route:       {route.model} -> {targets} (retries: {route.retries}{cache})")
+    if settings.store_path is not None:
+        out(f"store:       sqlite {settings.store_path} (not opened by this check)")
+    for budget in config.budgets:
+        kind, value = budget.scope
+        out(
+            f"budget:      {budget.name}: {budget.mode.value} limit {budget.limit_usd} USD "
+            f"per {budget.period.value} for {kind.value} {value}"
+        )
     out(f"client keys: {len(settings.client_keys)}")
     out("OK. Keys were not sent to any provider, so this does not show that they work.")
 
@@ -68,6 +78,9 @@ def _up(settings: Settings, approvals: ApprovalStore) -> int:
     except (ExposureError, OSError) as exc:
         err(f"error: not approved to be reached beyond this machine: {exc}")
         err(f"A person can approve it with: {SLUG} expose approve --config <your file>")
+        return 1
+    except StoreError as exc:
+        err(f"error: store: {exc}")
         return 1
     err(f"{PRODUCT_NAME} {__version__} (alpha) listening on {base_url(settings)}")
     server.run()

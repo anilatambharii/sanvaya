@@ -4,7 +4,8 @@ import hashlib
 import json
 import socket
 
-from sanvaya.config.models import StrictModel, TlsMode
+from sanvaya.config.base import StrictModel
+from sanvaya.config.models import TlsMode
 from sanvaya.config.network import is_loopback_host
 from sanvaya.config.settings import Settings
 

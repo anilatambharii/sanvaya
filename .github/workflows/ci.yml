@@ -76,3 +76,6 @@ jobs:
           cp examples/sanvaya.yaml "$work/"
           cd "$work"
           uv run --isolated --no-project --with "$GITHUB_WORKSPACE"/dist/*.whl sanvaya check
+          # The database is built from SQL files, which must be in the wheel.
+          uv run --isolated --no-project --with "$GITHUB_WORKSPACE"/dist/*.whl python -c \
+            'from pathlib import Path; from sanvaya.store import SqliteStore; SqliteStore(Path("smoke.db")).open()'

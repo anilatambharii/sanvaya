@@ -1,5 +1,110 @@
 {
   "$defs": {
+    "BudgetConfig": {
+      "additionalProperties": false,
+      "description": "A spending limit for one client key, one team or one route.",
+      "properties": {
+        "key": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Key"
+        },
+        "limit_usd": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "maximum": 1000000000.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            }
+          ],
+          "title": "Limit Usd"
+        },
+        "mode": {
+          "$ref": "#/$defs/BudgetMode",
+          "default": "hard"
+        },
+        "name": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "period": {
+          "$ref": "#/$defs/Period"
+        },
+        "route": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Route"
+        },
+        "team": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Team"
+        }
+      },
+      "required": [
+        "name",
+        "period",
+        "limit_usd"
+      ],
+      "title": "BudgetConfig",
+      "type": "object"
+    },
+    "BudgetMode": {
+      "enum": [
+        "hard",
+        "soft"
+      ],
+      "title": "BudgetMode",
+      "type": "string"
+    },
+    "CacheConfig": {
+      "additionalProperties": false,
+      "description": "Answer a repeated request from the store instead of asking a provider again.",
+      "properties": {
+        "ttl_seconds": {
+          "maximum": 2592000,
+          "minimum": 1,
+          "title": "Ttl Seconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ttl_seconds"
+      ],
+      "title": "CacheConfig",
+      "type": "object"
+    },
     "ClientKeyConfig": {
       "additionalProperties": false,
       "description": "A key that applications use to call this server. It is never a provider key.",
@@ -43,6 +148,101 @@
         "secret"
       ],
       "title": "ClientKeyConfig",
+      "type": "object"
+    },
+    "Period": {
+      "enum": [
+        "day",
+        "month",
+        "total"
+      ],
+      "title": "Period",
+      "type": "string"
+    },
+    "PriceConfig": {
+      "additionalProperties": false,
+      "description": "What one provider model costs. It is matched exactly, never by a part of the name.",
+      "properties": {
+        "cached_input_usd_per_million": {
+          "anyOf": [
+            {
+              "maximum": 1000000000.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cached Input Usd Per Million"
+        },
+        "input_usd_per_million": {
+          "anyOf": [
+            {
+              "maximum": 1000000000.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            }
+          ],
+          "title": "Input Usd Per Million"
+        },
+        "max_output_tokens": {
+          "anyOf": [
+            {
+              "maximum": 10000000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Output Tokens"
+        },
+        "model": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "^\\S+$",
+          "title": "Model",
+          "type": "string"
+        },
+        "output_usd_per_million": {
+          "anyOf": [
+            {
+              "maximum": 1000000000.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            }
+          ],
+          "title": "Output Usd Per Million"
+        },
+        "provider": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "title": "Provider",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "model",
+        "input_usd_per_million",
+        "output_usd_per_million"
+      ],
+      "title": "PriceConfig",
       "type": "object"
     },
     "ProviderConfig": {
@@ -102,6 +302,11 @@
           "default": null,
           "title": "Default Max Tokens"
         },
+        "stream_usage": {
+          "default": true,
+          "title": "Stream Usage",
+          "type": "boolean"
+        },
         "type": {
           "$ref": "#/$defs/ProviderType"
         }
@@ -126,6 +331,17 @@
       "additionalProperties": false,
       "description": "A model name that clients can ask for, and the provider models behind it.\n\nThe targets are tried in order. Listing more than one turns on fallback.",
       "properties": {
+        "cache": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CacheConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "model": {
           "maxLength": 256,
           "minLength": 1,
@@ -246,6 +462,29 @@
       "title": "ServerConfig",
       "type": "object"
     },
+    "StoreConfig": {
+      "additionalProperties": false,
+      "description": "Where spend and cached answers are kept.",
+      "properties": {
+        "reservation_ttl_seconds": {
+          "default": 3600,
+          "maximum": 86400,
+          "minimum": 60,
+          "title": "Reservation Ttl Seconds",
+          "type": "integer"
+        },
+        "sqlite_path": {
+          "minLength": 1,
+          "title": "Sqlite Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sqlite_path"
+      ],
+      "title": "StoreConfig",
+      "type": "object"
+    },
     "TargetConfig": {
       "additionalProperties": false,
       "properties": {
@@ -341,12 +580,28 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "budgets": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/BudgetConfig"
+      },
+      "title": "Budgets",
+      "type": "array"
+    },
     "client_keys": {
       "default": [],
       "items": {
         "$ref": "#/$defs/ClientKeyConfig"
       },
       "title": "Client Keys",
+      "type": "array"
+    },
+    "prices": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/PriceConfig"
+      },
+      "title": "Prices",
       "type": "array"
     },
     "providers": {
@@ -396,6 +651,17 @@
           "ttl_seconds": 3600
         }
       }
+    },
+    "store": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StoreConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "version": {
       "const": 0,
