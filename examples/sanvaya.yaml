@@ -53,3 +53,25 @@ routes:
     # retries: 1              # extra attempts for each target
     # timeout_seconds: 600    # one attempt
     # total_timeout_seconds: 900
+    # cache: {ttl_seconds: 3600}   # reuse answers to identical requests
+
+# Spend records, budgets and the cache are off unless 'store' is set. See docs/CONFIG.md.
+# The file holds cached answers as they are. It must be outside any Git repository.
+# store:
+#   sqlite_path: ~/.sanvaya/sanvaya.db
+
+# Sanvaya has no built-in prices. These numbers are placeholders: enter your provider's.
+# prices:
+#   - provider: openai
+#     model: replace-with-a-model-name
+#     input_usd_per_million: 1.00
+#     output_usd_per_million: 2.00
+
+# A hard limit is not an exact cap: cost is estimated before each call.
+# budgets:
+#   - name: default-route-month
+#     route: default       # or: key, team
+#     period: month        # day, month or total
+#     limit_usd: 10
+#     mode: hard           # or: soft, which only warns
+

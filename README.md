@@ -15,6 +15,11 @@ A self-hosted, open source control layer for AI models, by Ambharii Labs. Built 
 - **Model aliases with retries, fallback and time limits.** Only failures that may pass are
   retried. A fallback sends your prompt to the next provider, and retries can be billed
   twice. See [retries and fallback](docs/CONFIG.md#retries-and-fallback).
+- **Spend records and budgets** per client key, team and route, using prices you enter, and an
+  opt-in **exact-match cache** that is separate for each team. They are kept in a SQLite file.
+  **A hard budget is not an exact cap**, because cost is estimated before each call. Cached
+  answers are stored unredacted. See [budgets](docs/CONFIG.md#budgets) and
+  [the cache](docs/CONFIG.md#cache).
 - Claude and Gemini routes support
   [part of the OpenAI format](docs/CONFIG.md#claude-and-gemini-routes), mainly text and function
   tools. Anthropic has no embeddings API. For
@@ -34,7 +39,7 @@ Everything in this list is **planned and not built**.
 
 For v0.1:
 
-- Cost tracking, budgets and an exact-match cache
+- Postgres as a store
 - OpenTelemetry traces
 - An Agent Passport: a record of what a run was allowed to do, what it knew and when, why it
   stopped and whether it can be replayed

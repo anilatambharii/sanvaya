@@ -1,14 +1,16 @@
 # Threat model
 
-**Status: incomplete.** It covers what is built through milestone M3. It is updated whenever a
+**Status: incomplete.** It covers what is built through milestone M4, without Postgres. It is updated whenever a
 milestone adds a way to attack Sanvaya. It has **not** had an independent review.
 
 ## What is built
 
 Configuration loading, secret resolution, client authentication, TLS for incoming connections,
 exposure approval, `GET /healthz`, `GET /v1/models`, chat completions and embeddings for
-OpenAI, OpenAI-compatible, Anthropic and Gemini providers. On disk, Sanvaya stores only exposure
-approvals and their log. It does not log prompts or answers. For Claude and Gemini routes it keeps
+OpenAI, OpenAI-compatible, Anthropic and Gemini providers, spend records, budgets and an exact
+cache. On disk, Sanvaya stores exposure approvals and their log. With a `store`, it also keeps a
+SQLite file with spend records, budget totals and, for routes with a cache, **answers as they
+are**. It does not log prompts or answers. For Claude and Gemini routes it keeps
 each turn that asks for tools **in memory** for a while, including the model's text, its tool call
 arguments and its reasoning data.
 
@@ -22,8 +24,10 @@ arguments and its reasoning data.
 | Configuration file | It decides where provider keys are sent |
 | Exposure approval | It decides whether others can reach the server |
 | Kept tool turns | They can hold personal or secret data from a conversation |
+| Cached answers | They can hold anything a model said, including personal or secret data |
+| Spend records and budget totals | They decide whether a request may spend money, and show who used what |
 
-Budgets, caches, traces, Agent Passports and agent actions are not handled yet.
+Traces, Agent Passports and agent actions are not handled yet.
 
 ## Who we trust
 
@@ -65,9 +69,13 @@ changing `base_url`. Review changes to it as you would review code.
 | T22 | One team pushes out another's tool turns, or fills memory | The size limit is per team, and a team only evicts its own data | A busy team can interrupt its own conversations. Total memory grows with the number of teams. The limit counts stored content, not Python's overhead |
 | T23 | A translated request means something different from what the client sent | Only a listed set of fields is accepted, and others are refused. A changed tool turn is refused rather than replaced. A configured model name is encoded so that it cannot change the address called | Tested against simulated providers only |
 | T24 | A prompt reaches a provider that should not see it | Fallback goes only to targets the operator listed for that route. Embeddings and Claude or Gemini tool conversations are limited further | Sanvaya has no rule about which data may go to which provider. Anyone who can edit routes can add one |
-| T25 | Retries multiply cost or load on a failing provider | Only failures that may pass are retried, at most 5 times per target, within a total time. Waits grow, are spread at random and honour `Retry-After`. No new attempt starts for a client that has gone | No budget, circuit breaker or shared back-off between requests. Client retries multiply Sanvaya's. A timed-out call may still be billed |
+| T25 | Retries multiply cost or load on a failing provider | Only failures that may pass are retried, at most 5 times per target, within a total time. Waits grow, are spread at random and honour `Retry-After`. No new attempt starts for a client that has gone | No circuit breaker or shared back-off between requests. Budgets limit cost only where set. Client retries multiply Sanvaya's. A timed-out call may still be billed |
+| T26 | Cached answers are read from the database file | The file must be outside any Git repository and, on Linux and macOS, is created readable by its owner only. Requests are not stored; they are kept as a hash inside the cache key | **Answers are not redacted or encrypted.** Windows permissions are not set or checked. Embeddings can reveal facts about their input. Expired answers stay until another answer is saved, and deleted data may remain in the file. A hash lets someone with the file test a guess at a whole request |
+| T27 | One team gets another's cached answer, or a key gets an answer for a route it may not use | Cached answers are stored and looked up by team. The key's route list is checked before the cache | Keys of one team share answers. With no client keys, all local users share them |
+| T28 | Spending goes past a hard budget | Budget is checked and held in one transaction before each provider call, including retries and fallbacks. Unknown outcomes are charged the whole hold. If the budget cannot be checked, the request is refused | **Not an exact cap.** The estimate can be low, some charges are not counted, error statuses are assumed free, and a crash drops its hold. A client can choose features that cost more than their tokens. See [budgets](CONFIG.md#how-a-budget-is-checked) |
+| T29 | One caller uses up a shared budget so that others are refused | Budgets can be set per key | No rate limit. A request with a very large output limit holds that much while it runs |
+| T30 | Spend records or totals are changed or lost | None beyond file permissions | Anyone who can write the file can reset a budget or plant a cached answer. Records are not signed or chained. A write that fails after an answer is only logged |
 
 ## Not covered yet
 
-Guardrails on prompts and answers, budgets, caching, telemetry, Agent Passports, the database and
-agent tools. Each is added here in the milestone that builds it.
+Guardrails on prompts and answers, telemetry, Agent Passports, Postgres and agent tools. Each is added here in the milestone that builds it.

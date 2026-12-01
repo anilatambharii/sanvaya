@@ -37,8 +37,12 @@ All recommendations below are approved.
 | D15 | Is there an open way to test quality? | Yes. Basic eval replay is planned. Automatic optimisation depends on it. |
 | D16 | Where does the model data for Claude and Gemini tool use live? | **Settled 2026-11-30:** in the gateway's memory, separated by team, limited in size and expiring, and sent back unchanged. This limits tool use on those routes to one process; a restart or expiry ends an active tool conversation with a clear error. |
 | D17 | What output limit does Claude get when the client sends none? | **Settled 2026-11-30:** 16,000 tokens, configurable per provider (`default_max_tokens`). |
-| D18 | May embeddings or a tool conversation fall back to another model? | **Chosen in M3, for review:** embeddings only to a target with the same model name. A tool conversation stays with the target that started it; a Claude or Gemini one has no fallback. |
-| D19 | What are the retry and time defaults? | **Chosen in M3, for review:** 1 retry per target, 600 seconds per attempt, 900 seconds in total. |
+| D18 | May embeddings or a tool conversation fall back to another model? | **Settled 2026-11-30:** embeddings only to a target with the same model name. A tool conversation stays with the target that started it; a Claude or Gemini one has no fallback. |
+| D19 | What are the retry and time defaults? | **Settled 2026-11-30:** 1 retry per target, 600 seconds per attempt, 900 seconds in total. |
+| D20 | What is charged when the cost of a call is unknown? | **Chosen in M4, for review:** the whole hold for a timeout, lost connection, unreadable answer or broken stream; nothing for an error status, which can under-count. |
+| D21 | May a free call pass a used-up budget? | **Chosen in M4, for review:** yes, so that a free local model can still answer. |
+| D22 | What happens when the store fails? | **Chosen in M4, for review:** with a hard budget the request is refused; otherwise it goes ahead. |
+| D23 | What does the cache keep? | **Chosen in M4, for review:** non-streamed answers only: embeddings, and chat that finished with `stop`, from a route's first target. |
 
 ## 2. Architecture
 
@@ -380,6 +384,17 @@ while building, beyond section 2: see D18 and D19. "Every attempt is recorded" i
 line for each failed attempt; traces and Passports add the durable record in M5. Testing over a
 real server showed that FastAPI's `@app.middleware` hides a client's disconnect, so retries went
 on for a client that had gone. The two request checks are now plain ASGI middleware.
+
+**M4 status (2026-11-30): not complete. Postgres is missing.** Built: the SQLite store with a
+migration runner, configured prices, spend records, hard and soft budgets for key, team and route,
+reservations that expire, and the exact cache. Tests cover concurrent reservations on SQLite
+(including a check that they fail if the check and the hold are separated), expiry, settling and
+team isolation. **Not built:** the Postgres backend and its CI job, so the M4 acceptance is not
+met. Adding `psycopg` was stopped by the permission check of the coding tool, and waits for the
+owner's decision. Differences from this plan: input is estimated as bytes divided by 3 rather
+than with Keelgate's `ApproxTokenCounter` (four characters a token), which would have added
+Keelgate as a dependency early and counts fewer tokens for some scripts; streams are not cached;
+budgets for agents wait for agent runs in M6.
 
 **Local limits:** this machine has Python 3.11.0 and `uv`, but no Docker, OPA or `make` on the path.
 Collector, Jaeger and Postgres checks can only run in CI unless you install Docker.
