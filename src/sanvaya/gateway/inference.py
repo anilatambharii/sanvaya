@@ -18,8 +18,16 @@ from sanvaya.gateway.body import (
     require_model,
     wants_stream,
 )
-from sanvaya.gateway.relay import StreamCharge, asking_for_usage, relayed
-from sanvaya.providers import JsonObject, Provider, ToolStateStore, TurnMemory
+from sanvaya.gateway.relay import (
+    StreamCharge,
+    asking_for_usage,
+    finish_reasons_of,
+    relayed,
+)
+from sanvaya.gateway.run import Run, Runs
+from sanvaya.passport import Ending
+from sanvaya.passport.content import digest
+from sanvaya.providers import JsonObject, Provider, ProviderError, ToolStateStore, TurnMemory
 from sanvaya.providers.anthropic import DEFAULT_MAX_TOKENS
 from sanvaya.routing import (
     Limits,
@@ -76,6 +84,7 @@ class Inference:
         *,
         meter: Meter | None,
         cache: ExactCache | None,
+        runs: Runs,
     ) -> None:
         self._routes: Mapping[str, RouteConfig] = {r.model: r for r in settings.config.routes}
         self._configs = settings.config.providers
@@ -84,6 +93,7 @@ class Inference:
         self._router = router
         self._meter = meter
         self._cache = cache
+        self._runs = runs
 
     def _request(self, operation: str, body: dict[str, Any], key: ClientKey | None) -> _Request:
         model = require_model(body)
@@ -128,11 +138,20 @@ class Inference:
         if len(targets) > 1:
             pins = Pins(self._tool_state, request.team, request.route.model)
             targets = self._pinned_first(targets, pins.find(body["messages"]))
-        if stream:
-            return await self._streamed(request, targets, pins, abandoned)
-        return await self._whole(
-            request, targets, pins, abandoned, lambda t: t.provider.chat(body, t.model, t.memory)
-        )
+
+        async def answer(run: Run) -> Response:
+            if stream:
+                return await self._streamed(run, request, targets, pins, abandoned)
+            return await self._whole(
+                run,
+                request,
+                targets,
+                pins,
+                abandoned=abandoned,
+                call=lambda t: t.provider.chat(body, t.model, t.memory),
+            )
+
+        return await self._followed(request, answer)
 
     async def embeddings(
         self, body: dict[str, Any], key: ClientKey | None, abandoned: Abandoned
@@ -143,36 +162,60 @@ class Inference:
         # Vectors from different models cannot be compared. Mixing them would spoil an
         # index without any error, so only the same model may stand in.
         same_model = [t for t in targets if t.model == targets[0].model]
-        return await self._whole(
-            request,
-            same_model,
-            None,
-            abandoned,
-            lambda t: t.provider.embeddings(body, t.model),
-        )
+
+        async def answer(run: Run) -> Response:
+            return await self._whole(
+                run,
+                request,
+                same_model,
+                None,
+                abandoned=abandoned,
+                call=lambda t: t.provider.embeddings(body, t.model),
+            )
+
+        return await self._followed(request, answer)
+
+    async def _followed(
+        self, request: _Request, answer: Callable[[Run], Awaitable[Response]]
+    ) -> Response:
+        """Trace and record a request. A stream goes on and ends its run itself."""
+        run = await self._runs.begin(request.operation, request.body, request.route, request.caller)
+        try:
+            return await answer(run)
+        except BaseException as error:
+            if isinstance(error, ProviderError):
+                error.headers.update(run.headers)
+            await run.failed(error)
+            raise
 
     async def _whole(
         self,
+        run: Run,
         request: _Request,
         targets: list[Target],
         pins: Pins | None,
+        *,
         abandoned: Abandoned,
         call: Callable[[Target], Awaitable[JsonObject]],
     ) -> Response:
         """Answer a request that is not streamed, from the cache if the route has one."""
         route = request.route
-        headers: dict[str, str] = {}
+        headers = run.headers
         lookup = None
         if self._cache is not None and route.cache is not None:
             lookup = cache_key(request.operation, route.model, self._asked(route), request.body)
             hit = await self._cache.get(request.team, lookup)
             # A hit calls no provider, so it spends nothing and needs no room in a budget.
             if hit is not None:
-                return JSONResponse(hit, headers={CACHE_HEADER: "hit"})
+                response = JSONResponse(hit, headers={**headers, CACHE_HEADER: "hit"})
+                await run.end(_answered("cache_hit", hit))
+                return response
             headers[CACHE_HEADER] = "miss"
 
         async def attempt(target: Target) -> tuple[JsonObject, Charge | None]:
             charge = await self._hold(request, target, request.body)
+            if charge is not None:
+                run.charged(charge)
             try:
                 return await call(target), charge
             except BaseException as error:  # also when the attempt runs out of time
@@ -180,7 +223,9 @@ class Inference:
                     await charge.failed(error)
                 raise
 
-        answer = await self._router.run(route.model, targets, _limits(route), attempt, abandoned)
+        answer = await self._router.run(
+            route.model, targets, _limits(route), attempt, abandoned, observe=run.attempt
+        )
         value, charge = answer.value
         if charge is not None:
             needs_output = request.operation == CHAT
@@ -195,10 +240,14 @@ class Inference:
             # first target works again.
             if _pin(answer.target) == (first.provider, first.model) and cacheable(value):
                 await self._cache.put(request.team, lookup, value, route.cache.ttl_seconds)
-        return JSONResponse(value, headers=headers)
+        # Built first: an answer that cannot be sent must not be recorded as completed.
+        response = JSONResponse(value, headers=headers)
+        await run.end(_answered("completed", value))
+        return response
 
     async def _streamed(
         self,
+        run: Run,
         request: _Request,
         targets: list[Target],
         pins: Pins | None,
@@ -210,6 +259,8 @@ class Inference:
                 body, client_wants_usage = asking_for_usage(body)
             # Held for what the client sent: what the gateway adds costs nothing.
             charge = await self._hold(request, target, request.body)
+            if charge is not None:
+                run.charged(charge)
             try:
                 opened = await open_stream(
                     target.provider.chat_stream(body, target.model, target.memory)
@@ -223,11 +274,15 @@ class Inference:
             return opened, StreamCharge(charge, hide_usage=not client_wants_usage)
 
         route = request.route
-        answer = await self._router.run(route.model, targets, _limits(route), attempt, abandoned)
+        answer = await self._router.run(
+            route.model, targets, _limits(route), attempt, abandoned, observe=run.attempt
+        )
         opened, charge = answer.value
         observer = None if pins is None else StreamPins(pins, _pin(answer.target))
-        headers = {} if charge is None else _warnings(charge.charge)
-        return relayed(opened, observer, charge, headers)
+        headers = run.headers
+        if charge is not None:
+            headers.update(_warnings(charge.charge))
+        return relayed(opened, observer, charge, run, headers)
 
     async def _hold(
         self, request: _Request, target: Target, body: Mapping[str, Any]
@@ -262,6 +317,16 @@ class Inference:
             "base_url": config.base_url,
             "default_max_tokens": config.default_max_tokens,
         }
+
+
+def _answered(reason: str, answer: JsonObject) -> Ending:
+    sha256 = digest(answer)
+    return Ending(
+        reason,
+        completed=True,
+        finish_reasons=finish_reasons_of(answer),
+        answer_sha256=None if sha256 == "not applicable" else sha256,
+    )
 
 
 def _warnings(charge: Charge) -> dict[str, str]:

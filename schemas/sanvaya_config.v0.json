@@ -150,6 +150,26 @@
       "title": "ClientKeyConfig",
       "type": "object"
     },
+    "PassportConfig": {
+      "additionalProperties": false,
+      "description": "What an Agent Passport keeps of a request. Passports are written when there is a store.",
+      "properties": {
+        "content": {
+          "$ref": "#/$defs/PassportContent",
+          "default": "redacted"
+        }
+      },
+      "title": "PassportConfig",
+      "type": "object"
+    },
+    "PassportContent": {
+      "enum": [
+        "redacted",
+        "hash_only"
+      ],
+      "title": "PassportContent",
+      "type": "string"
+    },
     "Period": {
       "enum": [
         "day",
@@ -464,8 +484,21 @@
     },
     "StoreConfig": {
       "additionalProperties": false,
-      "description": "Where spend and cached answers are kept.",
+      "description": "Where spend, cached answers and Agent Passports are kept.",
       "properties": {
+        "audit_path": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Audit Path"
+        },
         "reservation_ttl_seconds": {
           "default": 3600,
           "maximum": 86400,
@@ -506,6 +539,62 @@
         "model"
       ],
       "title": "TargetConfig",
+      "type": "object"
+    },
+    "TelemetryConfig": {
+      "additionalProperties": false,
+      "description": "Where to send traces. Without this section no trace leaves the process.",
+      "properties": {
+        "allow_insecure_http": {
+          "default": false,
+          "title": "Allow Insecure Http",
+          "type": "boolean"
+        },
+        "ca_bundle": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ca Bundle"
+        },
+        "headers": {
+          "patternProperties": {
+            "^[A-Za-z0-9-]{1,64}$": {
+              "$ref": "#/$defs/SecretRef"
+            }
+          },
+          "title": "Headers",
+          "type": "object"
+        },
+        "service_name": {
+          "default": "sanvaya",
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Service Name",
+          "type": "string"
+        },
+        "timeout_seconds": {
+          "default": 5,
+          "exclusiveMinimum": 0,
+          "maximum": 60,
+          "title": "Timeout Seconds",
+          "type": "number"
+        },
+        "traces_url": {
+          "title": "Traces Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "traces_url"
+      ],
+      "title": "TelemetryConfig",
       "type": "object"
     },
     "TlsConfig": {
@@ -596,6 +685,17 @@
       "title": "Client Keys",
       "type": "array"
     },
+    "passports": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PassportConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "prices": {
       "default": [],
       "items": {
@@ -656,6 +756,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/StoreConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "telemetry": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TelemetryConfig"
         },
         {
           "type": "null"

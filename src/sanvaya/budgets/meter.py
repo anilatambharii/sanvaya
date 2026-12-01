@@ -8,10 +8,11 @@ import asyncio
 import logging
 import time
 import uuid
-from collections.abc import Callable, Coroutine, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, TypeVar
+from typing import Any
 
+from sanvaya.background import Writes
 from sanvaya.budgets.pricing import (
     Usage,
     cost_microusd,
@@ -19,13 +20,11 @@ from sanvaya.budgets.pricing import (
     output_limit,
 )
 from sanvaya.config.models import Config
-from sanvaya.config.spending import BudgetMode, PriceConfig
+from sanvaya.config.spending import BudgetConfig, BudgetMode, PriceConfig
 from sanvaya.providers import ProviderError
 from sanvaya.store import Caller, Decision, Hold, Limit, Spend, Store, StoreError
 
 logger = logging.getLogger(__name__)
-
-T = TypeVar("T")
 
 CHAT = "chat"
 EMBEDDINGS = "embeddings"
@@ -82,7 +81,7 @@ class Meter:
         self._prices = {(price.provider, price.model): price for price in config.prices}
         self._budgets = config.budgets
         self._clock = clock
-        self._writes: set[asyncio.Task[Any]] = set()
+        self._writes = Writes()
 
     async def open(self, call: Call) -> "Charge":
         """Hold budget for a call, or raise ``BudgetExceededError``."""
@@ -114,16 +113,19 @@ class Meter:
 
     def _limits(self, caller: Caller) -> list[Limit]:
         limits = []
-        for budget in self._budgets:
+        for budget in self.budgets_for(caller):
             kind, value = budget.scope
-            if caller.value(kind) == value:
-                micro = int(budget.limit_usd * 1_000_000)
-                hard = budget.mode is BudgetMode.HARD
-                limits.append(Limit(budget.name, kind, value, budget.period, micro, hard))
+            micro = int(budget.limit_usd * 1_000_000)
+            hard = budget.mode is BudgetMode.HARD
+            limits.append(Limit(budget.name, kind, value, budget.period, micro, hard))
         return limits
 
+    def budgets_for(self, caller: Caller) -> list[BudgetConfig]:
+        """The budgets that a request from this caller counts against."""
+        return [b for b in self._budgets if caller.value(b.scope[0]) == b.scope[1]]
+
     async def _reserve(self, hold: Hold, limits: list[Limit]) -> Decision:
-        task = self._start(asyncio.to_thread(self._store.reserve, hold, limits))
+        task = self._writes.start(asyncio.to_thread(self._store.reserve, hold, limits))
         try:
             return await asyncio.shield(task)
         except asyncio.CancelledError:
@@ -145,7 +147,7 @@ class Meter:
         A failure is logged and not raised: the provider has answered by now, and the client
         should get that answer.
         """
-        await asyncio.shield(self._start(self._logged(operation, *args)))
+        await asyncio.shield(self._writes.start(self._logged(operation, *args)))
 
     async def _logged(self, operation: Callable[..., None], *args: Any) -> None:
         try:
@@ -154,16 +156,9 @@ class Meter:
             # The values hold names, counts and amounts only: no prompt, answer or key.
             logger.exception("a spend record was not saved: %s", args)
 
-    def _start(self, work: Coroutine[Any, Any, T]) -> "asyncio.Task[T]":
-        task = asyncio.create_task(work)
-        self._writes.add(task)  # the event loop alone does not keep a task alive
-        task.add_done_callback(self._writes.discard)
-        return task
-
     async def drain(self) -> None:
         """Wait for writes still running, before shutting down."""
-        if self._writes:
-            await asyncio.wait(set(self._writes))
+        await self._writes.drain()
 
     @property
     def store(self) -> Store:
@@ -181,6 +176,7 @@ class Charge:
     estimate: Usage
     over: tuple[str, ...]  # soft budgets that were passed
     done: bool = field(default=False)
+    spend: Spend | None = None  # set once the call is charged
 
     async def used(self, usage: Usage | None) -> None:
         """Record what the provider reported, or the estimate if it reported nothing."""
@@ -199,6 +195,7 @@ class Charge:
             microusd=None if self.price is None else cost_microusd(self.price, counted),
             estimated=usage is None,
         )
+        self.spend = spend
         await self.meter.write(self.meter.store.settle, spend)
 
     async def failed(self, error: BaseException) -> None:

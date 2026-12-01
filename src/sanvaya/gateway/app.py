@@ -1,15 +1,18 @@
 """The HTTP application."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, Request, Response
+from opentelemetry.sdk.trace.export import SpanExporter
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 
 from sanvaya import __version__
 from sanvaya._brand import PRODUCT_NAME, SLUG
+from sanvaya.audit import SERVER_TENANT, AuditChain
 from sanvaya.budgets import Meter
 from sanvaya.cache import ExactCache
 from sanvaya.config.settings import ClientKey, Settings
@@ -19,9 +22,14 @@ from sanvaya.gateway.auth import authenticate
 from sanvaya.gateway.body import RequestError, read_json_object
 from sanvaya.gateway.errors import AuthenticationError, error_response
 from sanvaya.gateway.inference import Inference
+from sanvaya.gateway.run import Runs
+from sanvaya.passport import NA, ExposureApproval, Passports
+from sanvaya.passport.models import NotApplicable
 from sanvaya.providers import ProviderError, ToolStateStore, TransportFactory, build_providers
+from sanvaya.redaction import Scrubber
 from sanvaya.routing import Router
 from sanvaya.store import SqliteStore
+from sanvaya.telemetry import Tracing
 
 
 class Health(BaseModel):
@@ -40,35 +48,59 @@ class ModelList(BaseModel):
     data: list[ModelInfo]
 
 
+def _approval_of(exposure: ExposureGuard | None) -> ExposureApproval | NotApplicable:
+    if exposure is None:
+        return NA
+    approval = exposure.approval
+    return ExposureApproval(
+        approval_id=approval.approval_id,
+        method=approval.method,
+        approved_by=approval.approved_by,
+        approved_at=approval.approved_at.isoformat(),
+        expires_at=approval.expires_at.isoformat(),
+    )
+
+
 def create_app(
     settings: Settings,
     exposure: ExposureGuard | None = None,
     *,
     transport: TransportFactory | None = None,
     router: Router | None = None,
+    span_exporter: SpanExporter | None = None,
 ) -> FastAPI:
     """Build the application. Settings that reach beyond this machine need an ``exposure`` guard.
 
-    ``transport`` lets a test answer for a provider without a network, and ``router`` lets it
-    control waiting and time.
+    ``transport`` lets a test answer for a provider without a network, ``router`` lets it
+    control waiting and time, and ``span_exporter`` lets it collect spans.
     """
     if needs_approval(settings) and (exposure is None or exposure.surface != surface_of(settings)):
         raise ExposureError("these settings reach beyond this machine and are not approved")
-    meter = cache = None
-    if settings.store_path is not None:
+    scrubber = Scrubber(settings.known_secrets)
+    meter = cache = passports = None
+    if settings.store_path is not None and settings.audit_path is not None:
         store = SqliteStore(settings.store_path)
         store.open()
+        chain = AuditChain(settings.audit_path)
+        chain.records(SERVER_TENANT)  # fails now, not at the first request, if unusable
         meter = Meter(store, settings.config)
-        cache = ExactCache(store)
+        cache = ExactCache(store, holds_key=scrubber.holds_key)
+        passports = Passports(
+            store, chain, settings.config, scrubber, exposure=lambda: _approval_of(exposure)
+        )
     providers = build_providers(settings, transport)
+    tracing = Tracing.from_settings(settings, scrubber, exporter=span_exporter)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
         if meter is not None:
             await meter.drain()  # spend records still being written
+        if passports is not None:
+            await passports.drain()
         for provider in providers.values():
             await provider.aclose()
+        await asyncio.to_thread(tracing.shutdown)  # sends the spans still waiting
 
     # The interactive docs and OpenAPI routes would be unauthenticated, so they are off.
     app = FastAPI(
@@ -84,7 +116,13 @@ def create_app(
         ttl_seconds=held.ttl_seconds, max_bytes_per_team=held.max_bytes_per_team
     )
     inference = Inference(
-        settings, providers, tool_state, router or Router(), meter=meter, cache=cache
+        settings,
+        providers,
+        tool_state,
+        router or Router(),
+        meter=meter,
+        cache=cache,
+        runs=Runs(tracing, passports, meter),
     )
     limit = settings.config.server.max_request_bytes
 

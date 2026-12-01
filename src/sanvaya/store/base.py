@@ -82,6 +82,20 @@ class Spend:
     estimated: bool  # True if the provider did not report what was used
 
 
+@dataclass(frozen=True)
+class PassportRow:
+    """One revision of an Agent Passport. ``body`` is the whole Passport as JSON."""
+
+    run_id: str
+    revision: int
+    started_at: float
+    team: str | None
+    route: str
+    status: str
+    stop_reason: str
+    body: str
+
+
 class Store(Protocol):
     """Every method is one transaction. They block, so call them off the event loop."""
 
@@ -108,3 +122,19 @@ class Store(Protocol):
     def cache_get(self, team: str, key: str, now: float) -> str | None: ...
 
     def cache_put(self, team: str, key: str, value: str, now: float, expires_at: float) -> None: ...
+
+    def passport_start(self, row: PassportRow) -> None:
+        """Add the record of a run that is starting."""
+        ...
+
+    def passport_finish(self, row: PassportRow) -> None:
+        """Complete an unfinished record. A finished one is never changed."""
+        ...
+
+    def passport_get(self, run_id: str) -> PassportRow | None:
+        """Return a run's newest revision."""
+        ...
+
+    def passport_list(self, limit: int) -> list[PassportRow]:
+        """Return the most recently started records, newest first."""
+        ...

@@ -13,9 +13,11 @@ Usd = Annotated[Decimal, Field(ge=0, le=_MAX_USD)]
 
 
 class StoreConfig(StrictModel):
-    """Where spend and cached answers are kept."""
+    """Where spend, cached answers and Agent Passports are kept."""
 
     sqlite_path: FilePath
+    # The hash-chained audit log, a second file. Unset means '<sqlite_path>.audit'.
+    audit_path: FilePath | None = None
     # A hold on a budget ends by itself after this long, so that a crash cannot keep it.
     reservation_ttl_seconds: Annotated[int, Field(ge=60, le=24 * 60 * 60)] = 60 * 60
 

@@ -8,20 +8,30 @@ import getpass
 import re
 import sys
 from datetime import timedelta
+from pathlib import Path
 
+from sanvaya.audit import AuditChain
 from sanvaya.cli.output import err, out
-from sanvaya.config import Settings
+from sanvaya.config import ConfigError, Settings, load_config
+from sanvaya.config.settings import store_paths
 from sanvaya.exposure import (
+    APPROVED,
     MAX_LIFETIME,
     MAX_STATEMENT_LENGTH,
+    NOT_SAVED,
+    REVOKED,
+    Approval,
     ApprovalStore,
+    ExposureError,
     Surface,
     listen_address,
     needs_approval,
     new_approval,
+    record_in_chain,
     surface_of,
     utc_now,
 )
+from sanvaya.store import StoreError
 
 LOCAL_ONLY = "This configuration only listens on this machine. No approval is needed."
 _DURATION = re.compile(r"([1-9]\d{0,3})([hd])")
@@ -67,12 +77,24 @@ def status(settings: Settings, store: ApprovalStore) -> int:
     return 0 if store.check(surface_of(settings), utc_now()).problem is None else 1
 
 
-def revoke(store: ApprovalStore) -> int:
-    if store.revoke(os_user()):
-        out("Revoked. A running server that used this approval stops within a few seconds.")
-    else:
+def revoke(store: ApprovalStore, config_path: Path) -> int:
+    approval = store.current()
+    if not store.revoke(os_user()):
         out("There was no approval to revoke.")
+        return 0
+    out("Revoked. A running server that used this approval stops within a few seconds.")
+    _chain_revocation(config_path, approval)
     return 0
+
+
+def _chain_revocation(config_path: Path, approval: Approval | None) -> None:
+    """Done after revoking, which must work even when the configuration is broken."""
+    try:
+        paths = store_paths(load_config(config_path), config_path.resolve().parent)
+        if paths is not None:
+            record_in_chain(AuditChain(paths[1]), REVOKED, approval, by=os_user())
+    except (ConfigError, StoreError) as exc:
+        err(f"warning: the revocation is not in the audit chain ({type(exc).__name__})")
 
 
 def approve(settings: Settings, store: ApprovalStore) -> int:
@@ -85,7 +107,8 @@ def approve(settings: Settings, store: ApprovalStore) -> int:
     surface = surface_of(settings)
     _show(surface)
     try:
-        return _ask_and_save(surface, store)
+        chain = None if settings.audit_path is None else AuditChain(settings.audit_path)
+        return _ask_and_save(surface, store, chain)
     except (EOFError, KeyboardInterrupt):
         err("\nNot approved.")
         return 1
@@ -107,7 +130,7 @@ def _show(surface: Surface) -> None:
     out("")
 
 
-def _ask_and_save(surface: Surface, store: ApprovalStore) -> int:
+def _ask_and_save(surface: Surface, store: ApprovalStore, chain: AuditChain | None) -> int:
     approved_by = input("Your name: ").strip()
     reason = input("Reason: ").strip()
     duration = input(f"Valid for (such as 8h or 30d, at most {MAX_LIFETIME.days}d): ")
@@ -127,6 +150,27 @@ def _ask_and_save(surface: Surface, store: ApprovalStore) -> int:
         now=utc_now(),
         lifetime=lifetime,
     )
-    store.save(approval)
+    if not _save(approval, store, chain):
+        return 1
     out(f"Approved until {approval.expires_at.isoformat()} (id {approval.approval_id}).")
     return 0
+
+
+def _save(approval: Approval, store: ApprovalStore, chain: AuditChain | None) -> bool:
+    if chain is not None:
+        try:
+            # First, as with the exposure log: what cannot be recorded is not granted.
+            record_in_chain(chain, APPROVED, approval, by=approval.approved_by)
+        except StoreError as exc:
+            err(f"Not approved: the audit chain cannot be written: {exc}")
+            return False
+    try:
+        store.save(approval)
+    except ExposureError:
+        if chain is not None:
+            try:
+                record_in_chain(chain, NOT_SAVED, approval, by=approval.approved_by)
+            except StoreError as exc:
+                err(f"warning: the audit chain shows an approval that was not saved: {exc}")
+        raise
+    return True

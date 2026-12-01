@@ -58,10 +58,16 @@ def has_embeddings(answer: Mapping[str, Any]) -> bool:
     return isinstance(data, list) and bool(data)
 
 
+def _keep_all(_text: str) -> bool:
+    return False
+
+
 @dataclass(frozen=True)
 class ExactCache:
     store: Store
     clock: Callable[[], float] = time.time
+    # An answer for which this is True is not kept: it appears to hold a key.
+    holds_key: Callable[[str], bool] = _keep_all
 
     async def get(self, team: str | None, key: str) -> dict[str, Any] | None:
         try:
@@ -81,10 +87,14 @@ class ExactCache:
         text = json.dumps(answer)
         if len(text) > MAX_ANSWER_BYTES:
             return
-        now = self.clock()
         try:
-            await asyncio.to_thread(
-                self.store.cache_put, team or "", key, text, now, now + ttl_seconds
-            )
+            await asyncio.to_thread(self._keep, team or "", key, text, ttl_seconds)
         except StoreError:
             logger.exception("the cache could not be written")
+
+    def _keep(self, team: str, key: str, text: str, ttl_seconds: int) -> None:
+        if self.holds_key(text):
+            logger.warning("an answer was not cached because it appears to hold a key")
+            return
+        now = self.clock()
+        self.store.cache_put(team, key, text, now, now + ttl_seconds)

@@ -9,8 +9,9 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import Field, field_validator, model_validator
 
-from sanvaya.config.base import FilePath, ModelName, Name, StrictModel
+from sanvaya.config.base import FilePath, ModelName, Name, SecretRef, StrictModel
 from sanvaya.config.network import check_endpoint_url, is_cleartext_remote, is_loopback_host
+from sanvaya.config.observability import PassportConfig, TelemetryConfig
 from sanvaya.config.spending import (
     BudgetConfig,
     CacheConfig,
@@ -18,28 +19,6 @@ from sanvaya.config.spending import (
     ScopeKind,
     StoreConfig,
 )
-
-
-class SecretRef(StrictModel):
-    """Where to read a secret from. The configuration file never holds the secret itself."""
-
-    env: Annotated[str, Field(pattern=r"^[A-Z_][A-Z0-9_]{0,127}$")] | None = None
-    file_key: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")] | None = None
-
-    @model_validator(mode="before")
-    @classmethod
-    def _must_be_a_mapping(cls, value: Any) -> Any:
-        if isinstance(value, str):
-            raise ValueError(  # noqa: TRY004 - Pydantic only reports ValueError
-                "must be a reference such as {env: NAME}; never write a key in this file"
-            )
-        return value
-
-    @model_validator(mode="after")
-    def _exactly_one_source(self) -> Self:
-        if (self.env is None) == (self.file_key is None):
-            raise ValueError("set exactly one of 'env' or 'file_key'")
-        return self
 
 
 class TlsMode(StrEnum):
@@ -181,6 +160,8 @@ class Config(StrictModel):
     store: StoreConfig | None = None
     prices: tuple[PriceConfig, ...] = ()
     budgets: tuple[BudgetConfig, ...] = ()
+    telemetry: TelemetryConfig | None = None
+    passports: PassportConfig | None = None
 
     @model_validator(mode="after")
     def _references_resolve(self) -> Self:
@@ -198,6 +179,8 @@ class Config(StrictModel):
                 raise ValueError(f"client key '{key.name}' names a route that is not defined")
         references = [p.api_key for p in self.providers.values() if p.api_key is not None]
         references += [key.secret for key in self.client_keys]
+        if self.telemetry is not None:
+            references += self.telemetry.headers.values()
         if self.secrets_file is None and any(ref.file_key for ref in references):
             raise ValueError("a 'file_key' reference needs secrets_file to be set")
         return self
@@ -217,9 +200,9 @@ class Config(StrictModel):
 
     @model_validator(mode="after")
     def _spending_is_complete(self) -> Self:
-        needs_store = self.prices or self.budgets or any(r.cache for r in self.routes)
-        if needs_store and self.store is None:
-            raise ValueError("prices, budgets and route caches need 'store' to be set")
+        needs_store = self.prices or self.budgets or self.passports is not None
+        if (needs_store or any(r.cache for r in self.routes)) and self.store is None:
+            raise ValueError("prices, budgets, passports and route caches need 'store' to be set")
         priced = {(price.provider, price.model) for price in self.prices}
         if len(priced) != len(self.prices):
             raise ValueError("a provider model has two prices")
