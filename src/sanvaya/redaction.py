@@ -31,16 +31,16 @@ Pattern = tuple[str, re.Pattern[str]]
 # Keelgate's patterns. They go first: a pattern added after them cannot cut up a secret that
 # one of theirs would have removed whole.
 KEELGATE_PATTERNS: tuple[Pattern, ...] = Redactor().patterns
-_KEELGATE_KEY_NAMES = frozenset(
+_NEEDED_NAMES = frozenset(
     {"api_key", "aws_key", "jwt", "bearer", "google_api_key", "hugging_face_token"}
 )
-if not {name for name, _ in KEELGATE_PATTERNS} >= _KEELGATE_KEY_NAMES:
+if not {name for name, _ in KEELGATE_PATTERNS} >= _NEEDED_NAMES:
     # A Keelgate release that renamed a pattern would leave keys out of the cache check.
     raise ImportError("this version of Keelgate does not have the key patterns Sanvaya needs")
 
 # Formats Keelgate does not cover. The private key pattern ends at its END line, or at the end
 # of the text if there is none, so that a copy cut short leaves no part of the key behind.
-EXTRA_KEY_PATTERNS: tuple[Pattern, ...] = (
+EXTRA_PATTERNS: tuple[Pattern, ...] = (
     ("github", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})")),
     ("slack", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}")),
     ("aws_temporary_key", re.compile(r"\bASIA[0-9A-Z]{16}\b")),
@@ -53,9 +53,7 @@ EXTRA_KEY_PATTERNS: tuple[Pattern, ...] = (
     ),
 )
 
-_KEY_PATTERNS = (
-    tuple(p for p in KEELGATE_PATTERNS if p[0] in _KEELGATE_KEY_NAMES) + EXTRA_KEY_PATTERNS
-)
+_CACHE_CHECK = tuple(p for p in KEELGATE_PATTERNS if p[0] in _NEEDED_NAMES) + EXTRA_PATTERNS
 
 # Span attributes whose values Sanvaya makes itself. A run of digits inside a random id can
 # look like a card number, and redacting it would stop the trace being found.
@@ -82,9 +80,11 @@ class Scrubber:
         self._known = tuple(sorted(searched, key=len, reverse=True))
         configured = tuple(("configured", re.compile(re.escape(v))) for v in self._known)
         self._redactor = _SpanRedactor(
-            patterns=configured + KEELGATE_PATTERNS + EXTRA_KEY_PATTERNS, replacement=REPLACEMENT
+            patterns=configured + KEELGATE_PATTERNS + EXTRA_PATTERNS, replacement=REPLACEMENT
         )
-        self._keys = Redactor(patterns=_KEY_PATTERNS, replacement=REPLACEMENT, redact_cards=False)
+        self._cache_check = Redactor(
+            patterns=_CACHE_CHECK, replacement=REPLACEMENT, redact_cards=False
+        )
 
     @property
     def redactor(self) -> Redactor:
@@ -111,7 +111,7 @@ class Scrubber:
         """True if JSON text holds a configured key, or something shaped like a key."""
         if any(value in text or _in_json(value) in text for value in self._known):
             return True
-        return self._keys.text(text) != text
+        return self._cache_check.text(text) != text
 
 
 def _in_json(value: str) -> str:
