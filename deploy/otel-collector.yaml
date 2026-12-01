@@ -1,0 +1,25 @@
+# Used by compose.yaml. The collector listens on every address inside its own container,
+# which Docker needs in order to forward the port. compose.yaml publishes that port on
+# 127.0.0.1 only.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+    timeout: 1s
+
+exporters:
+  otlp:
+    endpoint: jaeger:4317
+    tls:
+      insecure: true # between two containers on the private Compose network
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlp]

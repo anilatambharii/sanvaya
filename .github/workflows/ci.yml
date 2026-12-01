@@ -79,3 +79,28 @@ jobs:
           # The database is built from SQL files, which must be in the wheel.
           uv run --isolated --no-project --with "$GITHUB_WORKSPACE"/dist/*.whl python -c \
             'from pathlib import Path; from sanvaya.store import SqliteStore; SqliteStore(Path("smoke.db")).open()'
+
+  traces:
+    name: a request's trace reaches Jaeger
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+
+      - run: uv sync --frozen
+
+      # Every port in this file is published on 127.0.0.1 only; a test checks that.
+      - run: docker compose -f deploy/compose.yaml up -d
+
+      - run: uv run python tests/trace_check.py
+
+      - if: failure()
+        run: docker compose -f deploy/compose.yaml logs
+
+      - if: always()
+        run: docker compose -f deploy/compose.yaml down
