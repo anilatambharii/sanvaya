@@ -4,8 +4,8 @@ requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.15'",
     "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'emscripten'",
     "python_full_version == '3.14.*' and sys_platform != 'emscripten'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'emscripten'",
     "(python_full_version < '3.14' and sys_platform != 'emscripten') or (python_full_version < '3.12' and sys_platform == 'emscripten')",
 ]
 
@@ -961,7 +961,7 @@ wheels = [
 
 [[package]]
 name = "keelgate"
-version = "0.3.2"
+version = "0.3.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
@@ -971,9 +971,9 @@ dependencies = [
     { name = "pyseto" },
     { name = "regopy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/97/0e/bc7590a15739831dee0fd9e9fba80c87aba7212593e24ae8466175110eea/keelgate-0.3.2.tar.gz", hash = "sha256:f6a927f76c2177a17750f8786462f097ba354ec982c6626cd4658513a55418dc", size = 407262, upload-time = "2026-11-29T14:05:46.299Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/2a/00/52004fd16f2ce22ea3218ae00b29d9276ffb128fb899c37bf9781def3575/keelgate-0.3.3.tar.gz", hash = "sha256:4897bb05292ac1626f32c67b18aee7f3e7a10102d8c973eda4aedf045ca52631", size = 412522, upload-time = "2026-12-01T22:49:22.471Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c9/23/2dde08a1bc46e4345a1534d1099c3bb8730125d61a0404c3b88cef6f97e0/keelgate-0.3.2-py3-none-any.whl", hash = "sha256:4f7254ee3f7941f5f96c8955ebe686374ae014565fb0180c616cd3da38aab365", size = 239351, upload-time = "2026-11-29T14:05:44.579Z" },
+    { url = "https://files.pythonhosted.org/packages/aa/78/8baa0805e29d7ab3e77ada7888597f02c9c6122ba30727a7c632e4e03660/keelgate-0.3.3-py3-none-any.whl", hash = "sha256:2b2391d2c0742ee3bd0203b57cb80e20f388f2556806daa2996879e9b0f7434f", size = 240622, upload-time = "2026-12-01T22:49:21.053Z" },
 ]
 
 [package.optional-dependencies]
@@ -1921,7 +1921,7 @@ dev = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.142.2,<1" },
     { name = "httpx", specifier = ">=0.28.1,<1" },
-    { name = "keelgate", extras = ["otlp"], specifier = ">=0.3.2,<0.4" },
+    { name = "keelgate", extras = ["otlp"], specifier = ">=0.3.3,<0.4" },
     { name = "opentelemetry-sdk", specifier = ">=1.45.2,<2" },
     { name = "opentelemetry-semantic-conventions", specifier = "==0.66b2" },
     { name = "pydantic", specifier = ">=2.13.5,<3" },
