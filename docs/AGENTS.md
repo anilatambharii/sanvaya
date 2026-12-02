@@ -5,8 +5,9 @@ limit, or needs a person. Sanvaya runs agents with Keelgate's loop. A caller nam
 agent and a goal. Everything else, the tools, the rules, the limits and who decides, comes from
 your settings.
 
-**Alpha. Nothing here has been tried against a live model.** The tests use a simulated
-provider.
+**Alpha. Tried live with Claude Haiku 5.5 and Sonnet 5.5 only, on 2026-12-02**: two runs, one
+that finished and one that stopped for an approval. The approval and resume steps have been tried
+only with a simulated model. See [live tests](LIVE_TESTS.md).
 
 **Paper and simulation only.** Keelgate's tool gate refuses any other execution mode, and Sanvaya
 does not change that. The mode is a label that trusted code sets. It does not sandbox a tool: a tool
@@ -257,8 +258,8 @@ asks a person about larger ones and refuses the largest. Its tools touch nothing
 
 ## Limits
 
-- **No live model has been tried.** Tool calling is the part most likely to differ. The
-  question to the model asks for `max_tokens`. Some newer OpenAI models want
+- **Only Claude models have been tried live.** Tool calling on other providers is the part most
+  likely to differ. The question to the model asks for `max_tokens`. Some newer OpenAI models want
   `max_completion_tokens` instead, which is not handled.
 - A run ends when its call ends. Long runs hold a connection open. Background runs are planned.
 - One server process only. Run state and approvals are files on one machine.

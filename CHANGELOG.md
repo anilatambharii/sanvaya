@@ -6,7 +6,8 @@ Sanvaya is alpha. Changes can break between 0.x releases.
 
 Nothing has been released. v0.1.0 has not been tagged, and the package is not on PyPI.
 
-Built so far, each in its own pull request. Nothing has been tried against a live provider.
+Built so far, each in its own pull request. On 2026-12-02 chat, streaming, tool use and agent runs
+were tried live against Anthropic, and nothing else. See [live tests](docs/LIVE_TESTS.md).
 
 - **M1:** project skeleton, configuration (`sanvaya check`), a local-only server, HTTPS, client
   keys and exposure approval typed in a terminal.

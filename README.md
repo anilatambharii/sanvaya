@@ -3,7 +3,8 @@
 A self-hosted, open source control layer for AI models, by Ambharii Labs. Built on
 [Keelgate](https://github.com/anilatambharii/keelgate).
 
-> **Alpha, under development. Not tested against any live provider. Do not use it in production.**
+> **Alpha, under development. Tried live against Anthropic only, on one day and for a few cents. OpenAI,
+> Gemini and other servers are untested. Do not use it in production.** See [live tests](docs/LIVE_TESTS.md).
 
 ## What works today
 
@@ -11,7 +12,8 @@ A self-hosted, open source control layer for AI models, by Ambharii Labs. Built 
 - `sanvaya up` starts a server with `GET /healthz` and `GET /v1/models`.
 - **Chat completions (with and without streaming) and embeddings** for OpenAI,
   OpenAI-compatible servers, Anthropic and Google Gemini, with your own provider keys. Tested with
-  the OpenAI Python SDK against **simulated** providers.
+  the OpenAI Python SDK against **simulated** providers, and briefly against **live Anthropic**
+  only ([live tests](docs/LIVE_TESTS.md)).
 - **Model aliases with retries, fallback and time limits.** Only failures that may pass are
   retried. A fallback sends your prompt to the next provider, and retries can be billed
   twice. See [retries and fallback](docs/CONFIG.md#retries-and-fallback).
@@ -37,8 +39,8 @@ A self-hosted, open source control layer for AI models, by Ambharii Labs. Built 
   goal. Keelgate's loop plans in steps, and every tool call goes through its tool gate: a grant, a
   policy, and a person's approval, typed in a terminal, where the policy asks for one. A run can be
   resumed, is one trace, and has an Agent Passport for each start or resume, which can be
-  replayed. **A tool is Python code, and Sanvaya cannot see what it changes.** Nothing has been
-  tried against a live model. See [Agent runs](docs/AGENTS.md) and
+  replayed. **A tool is Python code, and Sanvaya cannot see what it changes.** Tried live with
+  Claude models only, and the approval step only with a simulated model. See [Agent runs](docs/AGENTS.md) and
   [the example](examples/agents/refunds/README.md).
 - Client keys protect everything under `/v1`.
 - **HTTPS:** the server can serve HTTPS itself (TLS 1.2 or later) or run behind a TLS proxy.

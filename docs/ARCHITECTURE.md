@@ -85,7 +85,6 @@ See [Agent runs](AGENTS.md).
 - **A tool is Python code** that runs in the server process. Nothing sandboxes it, and Sanvaya
   cannot see what it changes. The configuration file is part of the trusted base.
 - **Sanvaya does not know who is typing** at the approval terminal.
-- **Nothing here has been tried against a live provider.** The launch checklist says when that
-  changes.
+- **Only Anthropic has been tried against a live provider,** briefly. See [live tests](LIVE_TESTS.md).
 
 See the [threat model](THREAT_MODEL.md) for the attacks considered.
