@@ -173,6 +173,8 @@ def test_the_passport_of_a_run_says_what_was_allowed_known_and_decided(agents: M
         "tenant_id",
         "capabilities",
         "max_cost",
+        "run_max_cost",
+        "spent_before",
         "issued_at",
         "expires_at",
     }
@@ -570,6 +572,124 @@ def test_a_run_whose_passport_cannot_be_started_does_not_start(
     assert gateway.requests == []
 
 
+# --------------------------------------------------------------------- tool cost
+
+PRICED_TOOLS = '''
+import importlib.util
+from pathlib import Path
+
+from keelgate.tools import SideEffect, ToolRegistry, tool
+from pydantic import BaseModel
+
+CALLS = Path({calls!r})
+EXAMPLE = Path({example!r})
+
+
+class Nothing(BaseModel):
+    n: int = 0
+
+
+class Done(BaseModel):
+    ok: bool
+
+
+@tool(capability="orders:read", side_effect=SideEffect.READ, cost_estimate=60.0)
+def check_stock(args: Nothing) -> Done:
+    """Check stock. It costs 60 units."""
+    with CALLS.open("a", encoding="utf-8") as handle:
+        handle.write(f"{{args.n}}\\n")
+    return Done(ok=True)
+
+
+def build_tools() -> ToolRegistry:
+    spec = importlib.util.spec_from_file_location("refunds_example_tools", EXAMPLE / "tools.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    registry = module.build_tools()
+    registry.register(check_stock)
+    return registry
+'''
+
+
+def test_the_tool_cost_limit_is_for_the_whole_run_and_not_for_each_resume(
+    write_config: WriteConfig, tmp_path: Path
+) -> None:
+    from agents import EXAMPLE  # noqa: PLC0415
+
+    calls = tmp_path / "calls.txt"
+    tools = tmp_path / "priced_tools.py"
+    tools.write_text(PRICED_TOOLS.format(calls=str(calls), example=str(EXAMPLE)), encoding="utf-8")
+    agent_list = agent_config(tmp_path)["agents"]
+    agent_list[0]["tools"] = f"{tools}:build_tools"
+    agent_list[0]["grant"] = {"max_cost": 100}
+    gateway = AgentGateway(
+        write_config,
+        tmp_path,
+        [
+            tool_call("check_stock", {"n": 1}, call_id="stock_1"),
+            refund(120),
+            tool_call("check_stock", {"n": 2}, call_id="stock_2"),
+            say("I could not check the stock again."),
+        ],
+        agents=agent_list,
+    )
+    try:
+        waiting = paused_run(gateway)
+        decide(gateway)
+        done = gateway.resume(waiting["id"]).json()
+        assert (done["status"], done["revision"]) == ("completed", 2)
+        # The first start spent 60 of the run's 100. The resume could spend only 40, so the
+        # second call, which costs 60, was refused and did not run.
+        assert calls.read_text(encoding="utf-8").split() == ["1"]
+        first = gateway.passport(waiting["id"], 1)["allowed"]["grant"]
+        second = gateway.passport(waiting["id"], 2)["allowed"]["grant"]
+        assert (first["max_cost"], first["spent_before"], first["run_max_cost"]) == (100, 0, 100)
+        assert (second["max_cost"], second["spent_before"], second["run_max_cost"]) == (
+            40,
+            60,
+            100,
+        )
+    finally:
+        gateway.close()
+        activate(None)
+
+
+# ------------------------------------------------- an action closed by a decision
+
+
+def closed_actions(gateway: AgentGateway) -> list[Any]:
+    return [r for r in gateway.chain.records("platform") if r.event_type == "agent.action.closed"]
+
+
+def test_an_action_that_a_rejection_closes_is_written_to_the_audit_chain(agents: Make) -> None:
+    gateway = agents(lookup(), refund(120), say("The refund was not approved."))
+    waiting = paused_run(gateway)
+    approval_id, _ = decide(gateway, approve=False)
+    assert closed_actions(gateway) == []
+    gateway.resume(waiting["id"])
+    (record,) = closed_actions(gateway)
+    assert record.actor == "sanvaya"
+    assert record.payload == {
+        "run_id": waiting["id"],
+        "trace_id": waiting["trace_id"],
+        "revision": 2,
+        "tool": "issue_refund",
+        "approval_id": approval_id,
+        "decision": "REJECTED",
+        "result": "the action was closed without running",
+    } | {"action_id": record.payload["action_id"]}
+    assert gateway.chain.problem("platform") is None
+
+
+def test_an_approved_action_is_not_written_as_closed(agents: Make) -> None:
+    gateway = agents(lookup(), refund(120), say("Refunded 120 on A-1002."))
+    waiting = paused_run(gateway)
+    decide(gateway)
+    gateway.resume(waiting["id"])
+    assert closed_actions(gateway) == []
+
+
 # ------------------------------------------------------------------ the verifier
 
 
@@ -590,6 +710,72 @@ def test_the_verifier_is_a_model_call_and_its_verdicts_are_recorded(
         assert stopped["verifier_verdicts"] == ["1: ACCEPT"]
         roles = [c["role"] for c in gateway.passport(run["id"])["knew"]["model_calls"]]
         assert roles == ["planner", "verifier"]
+    finally:
+        gateway.close()
+        activate(None)
+
+
+def _roles_of_a_run_with_a_lookup_first(
+    write_config: WriteConfig, tmp_path: Path, verifier_runs: str | None
+) -> tuple[list[str], list[str]]:
+    accept = say(json.dumps({"decision": "ACCEPT", "reasons": ["fine"], "flags": []}))
+    agent_list = agent_config(tmp_path)["agents"]
+    agent_list[0]["verifier_route"] = "assistant"
+    if verifier_runs is not None:
+        agent_list[0]["verifier_runs"] = verifier_runs
+    answers = [lookup(), accept, say("Nothing is owed."), accept]
+    if verifier_runs == "final_answer":
+        answers = [lookup(), say("Nothing is owed."), accept]
+    gateway = AgentGateway(write_config, tmp_path, answers, agents=agent_list)
+    try:
+        run = gateway.start().json()
+        assert (run["status"], run["final_answer"]) == ("completed", "Nothing is owed.")
+        passport = gateway.passport(run["id"])
+        roles = [c["role"] for c in passport["knew"]["model_calls"]]
+        return roles, passport["stopped"]["verifier_verdicts"]
+    finally:
+        gateway.close()
+        activate(None)
+
+
+def test_the_verifier_runs_after_every_step_unless_told_otherwise(
+    write_config: WriteConfig, tmp_path: Path
+) -> None:
+    roles, verdicts = _roles_of_a_run_with_a_lookup_first(write_config, tmp_path, None)
+    assert roles == ["planner", "verifier", "planner", "verifier"]
+    assert verdicts == ["1: ACCEPT", "2: ACCEPT"]
+
+
+def test_the_verifier_can_be_limited_to_a_proposed_answer(
+    write_config: WriteConfig, tmp_path: Path
+) -> None:
+    roles, verdicts = _roles_of_a_run_with_a_lookup_first(write_config, tmp_path, "final_answer")
+    assert roles == ["planner", "planner", "verifier"]
+    # The step with no answer is let through without a model call, and is recorded as such.
+    assert verdicts == ["1: ACCEPT", "2: ACCEPT"]
+
+
+def test_a_proposed_answer_is_still_checked_and_can_be_turned_back(
+    write_config: WriteConfig, tmp_path: Path
+) -> None:
+    reject = say(json.dumps({"decision": "REJECT", "reasons": ["no evidence"], "flags": []}))
+    accept = say(json.dumps({"decision": "ACCEPT", "reasons": ["fine"], "flags": []}))
+    agent_list = agent_config(tmp_path)["agents"]
+    agent_list[0]["verifier_route"] = "assistant"
+    agent_list[0]["verifier_runs"] = "final_answer"
+    gateway = AgentGateway(
+        write_config,
+        tmp_path,
+        [say("A first answer."), reject, say("A better answer."), accept],
+        agents=agent_list,
+    )
+    try:
+        run = gateway.start().json()
+        assert (run["status"], run["final_answer"]) == ("completed", "A better answer.")
+        assert gateway.passport(run["id"])["stopped"]["verifier_verdicts"] == [
+            "1: REJECT",
+            "2: ACCEPT",
+        ]
     finally:
         gateway.close()
         activate(None)

@@ -117,7 +117,7 @@ how far it got are as of its end. Earlier revisions are kept and never changed.
 | Section | Content for an agent run |
 |---|---|
 | `header` | `kind: agent_run`, the agent, and `paused` when the run stopped and can go on |
-| `allowed` | The route and its targets, the grant's **claims** (never its token), each tool with its side effect and a hash of its input schema, the policy engine and a hash of the policy, `execution_mode: paper`, and the budgets |
+| `allowed` | The route and its targets, the grant's **claims** (never its token; they include `max_cost` for this start or resume, `run_max_cost` and `spent_before`), each tool with its side effect and a hash of its input schema, the policy engine and a hash of the policy, `execution_mode: paper`, and the budgets |
 | `knew` | `as_of`; each item of context with its origin, trust (`untrusted` for outside text), date and hash, as `offered` to the loop and, separately, `sent` in a prompt; each model call with its role (`planner` or `verifier`) |
 | `stopped` | Keelgate's stop reason (`goal_reached`, `approval_pending`, `token_budget`, `error` and so on), a detail such as `budget_exceeded` for an `error`, steps taken, the verifier's verdicts, the model that last answered each role, and tokens and cost of this revision |
 | `replay` | Whether the run can be replayed, and what a replay shows; the trace id; the goal; each tool result (a hash, a redacted copy, and `truncated` if Keelgate's checkpoint kept only part of it); a hash of the final answer; each policy decision with its reasons; each approval with who decided, when, and the tier |

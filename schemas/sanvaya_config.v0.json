@@ -93,6 +93,15 @@
           ],
           "default": null,
           "title": "Verifier Route"
+        },
+        "verifier_runs": {
+          "default": "every_step",
+          "enum": [
+            "every_step",
+            "final_answer"
+          ],
+          "title": "Verifier Runs",
+          "type": "string"
         }
       },
       "required": [

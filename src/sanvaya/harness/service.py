@@ -6,6 +6,7 @@ it stops where Keelgate's loop stops it, and can be resumed.
 """
 
 import asyncio
+import json
 import logging
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
@@ -38,6 +39,7 @@ from sanvaya.harness.llm import RoutedLLM
 from sanvaya.harness.record import REPLAY_MEANS, AgentDraft, Ending, Facts, build
 from sanvaya.harness.recording import Recorder, RecordingGateway, RecordingSource
 from sanvaya.harness.runtime import AgentRuntime, AgentState, load_agent
+from sanvaya.harness.verifier import AnswerOnly
 from sanvaya.passport import NA, Passports
 from sanvaya.passport.content import digest
 from sanvaya.passport.models import ExposureApproval, NotApplicable, Status
@@ -65,6 +67,21 @@ _PAUSED = frozenset(
         StopReason.COST_UNKNOWN,
     }
 )
+
+
+CLOSED_ACTION = "agent.action.closed"
+CLOSED_BY = "sanvaya"
+# A decision after which the loop closes the waiting action itself, without running it.
+_CLOSING = frozenset({"REJECTED", "EXPIRED"})
+
+
+def _awaited(state: LoopState) -> list[tuple[str, str, str]]:
+    """The actions that were waiting for a person: id, tool and approval id."""
+    return [
+        (a.action_id, a.tool, a.approval_id)
+        for a in state.actions
+        if a.status is ActionStatus.AWAITING_APPROVAL and a.approval_id
+    ]
 
 
 def tenant_of(key: ClientKey | None) -> str:
@@ -305,12 +322,14 @@ class AgentRuns:
         previous = await asyncio.to_thread(self._state.checkpoints.load, tenant, run_id)
         first = previous is None
         revision = 1 if first else await self._revision(run_id) + 1
+        # The tool cost limit is for the whole run. A new grant gets what the earlier ones left.
+        spent = 0.0 if first else await asyncio.to_thread(self._tool_cost, run_id)
         signed = issue_grant(
             self._state.signer,
             agent_id=agent.name,
             tenant_id=tenant,
             capabilities=agent.capabilities,
-            max_cost=agent.grant.max_cost,
+            max_cost=max(0.0, agent.grant.max_cost - spent),
             ttl=timedelta(seconds=agent.grant.ttl_seconds),
         )
         facts = Facts(
@@ -327,10 +346,11 @@ class AgentRuns:
             goal=goal,
             budgets=tuple(self._meter.budgets_for(caller)),
             exposure=NA,
-            grant=_claims(signed.grant),
+            grant=_claims(signed.grant, run_max_cost=agent.grant.max_cost, spent_before=spent),
         )
         # A request that a person decided is settled by the loop itself on a resume, without
         # another call to the tool gate. So the ones it was waiting for are noted here.
+        awaited = [] if previous is None else _awaited(previous)
         for action in () if previous is None else previous.actions:
             facts.recorder.note_approval(action.approval_id)
         draft = AgentDraft(caller, facts)
@@ -362,8 +382,56 @@ class AgentRuns:
             await self._end(runtime, tenant, facts, draft, None)
             raise
         facts.ending = _ending(result, facts.recorder)
+        await self._record_closed(runtime, tenant, facts, awaited)
         await self._end(runtime, tenant, facts, draft, result.state)
         return await self._view(tenant, result.state, revision, running=False)
+
+    async def _record_closed(
+        self, runtime: AgentRuntime, tenant: str, facts: Facts, awaited: list[tuple[str, str, str]]
+    ) -> None:
+        """Write to the audit chain each action that a person's decision closed without a run.
+
+        The loop closes such an action itself on a resume, and the tool gate is not called, so
+        nothing else records it. It must not stop a run's answer from being given.
+        """
+        try:
+            await asyncio.to_thread(self._write_closed, runtime, tenant, facts, awaited)
+        except Exception:
+            logger.exception("a closed action could not be written to the audit chain")
+
+    def _write_closed(
+        self, runtime: AgentRuntime, tenant: str, facts: Facts, awaited: list[tuple[str, str, str]]
+    ) -> None:
+        for action_id, tool, approval_id in awaited:
+            request = runtime.approvals.get(tenant, approval_id)
+            if request.status.value not in _CLOSING:
+                continue
+            self._state.audit.append(
+                tenant_id=tenant,
+                event_type=CLOSED_ACTION,
+                actor=CLOSED_BY,
+                payload={
+                    "run_id": facts.run_id,
+                    "trace_id": facts.trace_id,
+                    "revision": facts.revision,
+                    "action_id": action_id,
+                    "tool": tool,
+                    "approval_id": approval_id,
+                    "decision": request.status.value,
+                    "result": "the action was closed without running",
+                },
+            )
+
+    def _tool_cost(self, run_id: str) -> float:
+        """What the tools of this run cost under the grants of its earlier starts and resumes."""
+        total = 0.0
+        revision = 1
+        while (row := self._passports.store.passport_get(run_id, revision)) is not None:
+            grant = json.loads(row.body).get("allowed", {}).get("grant")
+            if isinstance(grant, dict) and isinstance(grant.get("grant_id"), str):
+                total += self._state.ledger.spent(grant["grant_id"])
+            revision += 1
+        return total
 
     def _loop(self, runtime: AgentRuntime, facts: Facts, token: str, key: ClientKey | None) -> Loop:
         agent = runtime.parts.config
@@ -383,6 +451,8 @@ class AgentRuns:
         verifier: Verifier | None = None
         if agent.verifier_route is not None:
             verifier = LLMVerifier(model("verifier", agent.verifier_route), agent.verifier_route)
+            if agent.verifier_runs == "final_answer":
+                verifier = AnswerOnly(verifier)
         limits = dict(agent.policy.limits)
         return Loop(
             gateway=RecordingGateway(runtime.gateway, recorder, self._scrubber, facts.content),
@@ -510,14 +580,19 @@ def _stop(agent: AgentConfig) -> StopConditions:
     )
 
 
-def _claims(grant: CapabilityGrant) -> dict[str, Any]:
-    """What the grant allowed. The token itself is never recorded."""
+def _claims(grant: CapabilityGrant, *, run_max_cost: float, spent_before: float) -> dict[str, Any]:
+    """What the grant allowed. The token itself is never recorded.
+
+    ``max_cost`` is what this start or resume may spend: the limit of the run less ``spent_before``.
+    """
     return {
         "grant_id": grant.grant_id,
         "agent_id": grant.agent_id,
         "tenant_id": grant.tenant_id,
         "capabilities": sorted(grant.capabilities),
         "max_cost": grant.budget.max_cost,
+        "run_max_cost": run_max_cost,
+        "spent_before": spent_before,
         "issued_at": grant.issued_at.isoformat(),
         "expires_at": grant.expires_at.isoformat(),
     }

@@ -66,6 +66,8 @@ def test_the_example_configuration_is_valid_and_fits_the_schema() -> None:
         ({"grant": {"ttl_seconds": 10**6}}, "ttl_seconds"),
         ({"tools": "no entry point"}, "tools"),
         ({"approval_ttl_seconds": 1}, "approval_ttl_seconds"),
+        ({"verifier_runs": "sometimes"}, "verifier_runs"),
+        ({"verifier_runs": "final_answer"}, "needs a 'verifier_route'"),
         ({"surprise": True}, "surprise"),
     ],
 )
