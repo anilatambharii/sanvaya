@@ -3,12 +3,15 @@
 import shutil
 import socket
 import subprocess
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
+from keelgate.telemetry import activate
 
+from agents import AgentGateway
 from support import Certificates, WriteConfig, base_config
 
 OPENSSL_CONFIG = """
@@ -69,6 +72,22 @@ def write_config(tmp_path: Path) -> WriteConfig:
         return path
 
     return write
+
+
+@pytest.fixture
+def agents(write_config: WriteConfig, tmp_path: Path) -> Iterator[Callable[..., AgentGateway]]:
+    """Make gateways over the refunds example agent. Each is shut down after the test."""
+    made: list[AgentGateway] = []
+
+    def make(*answers: Any, **config: Any) -> AgentGateway:
+        gateway = AgentGateway(write_config, tmp_path, list(answers), **config)
+        made.append(gateway)
+        return gateway
+
+    yield make
+    for gateway in made:
+        gateway.close()
+    activate(None)  # Keelgate keeps one tracing setup for the process
 
 
 @pytest.fixture
