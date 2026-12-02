@@ -54,6 +54,9 @@ All recommendations below are approved.
 | D32 | How do an agent's model calls count against budgets? | **Chosen in M6, for review, and a change from the M4 status note:** through the same route, so the budgets of the key, the team and the route count them. **Budgets for an agent as such are not built** and are planned. A run has its own stop limits. |
 | D33 | Does a run end when its caller goes away? | **Chosen in M6, for review:** no. The call waits, but the run is shielded and goes on to its next stop, because stopping halfway through a tool call would leave an outcome that nobody knows. The caller can ask for it later. Two calls cannot work on one run at once. |
 | D34 | May a goal hold a key? | **Chosen in M6, for review:** no. It is refused, because a run's files keep the goal as it is. |
+| D35 | Is the tool cost limit for a start or for a run? | **Chosen after M6, for review:** for the run. A grant's `max_cost` is what is left of `grant.max_cost` after the earlier starts and resumes of that run, never below 0. The grant's claims in the Passport show `max_cost`, `run_max_cost` and `spent_before`. A tool that costs nothing still runs when nothing is left. The count is read from the tool cost file and the earlier Passport revisions. |
+| D36 | When is a model verifier asked? | **Chosen after M6, for review:** a setting `verifier_runs`, `every_step` (the default, as before) or `final_answer`. With `final_answer`, a step in which the model proposed no answer is let through without a model call, and the Passport records that verdict as accepted with the reason "the verifier was not asked". An answer is always checked. It needs a `verifier_route`. |
+| D37 | How is a closed or unknown action settled? | **Chosen after M6, for review:** a person at a terminal, as for approvals. `sanvaya reconcile settle` asks for a name, whether the action happened, and the action id, and calls Keelgate's `Loop.reconcile`, which writes `loop.reconciled` to the audit chain. It loads no operator code and runs no tool. Separately, when a run resumes and the loop closes an action that a person rejected or let expire, Sanvaya writes `agent.action.closed` to the audit chain with the run, action, tool, approval and decision. A settled action is not a Passport revision of its own; the next revision shows the approvals, and the chain shows the settlement. |
 
 ## 2. Architecture
 
@@ -215,10 +218,10 @@ These are listed, not rebuilt. "Handling" is what Sanvaya does in v0.1.
 | K15 | Memory cannot be deleted: database triggers block it, and `retire` only hides a record. Working memory is scoped to a run when read, but stays on disk. I found no approval step before a write becomes visible, and no content check in the memory module (backends searched, not read in full) | D14. Sanvaya manages no memory in v0.1 | An erasure design and a hold-then-publish write step |
 | K16 | In 0.3.2, the email and JWT patterns of `Redactor` took time that grows with the square of the length of ordinary text. **Fixed in Keelgate 0.3.3**, with no cap on length, so long secrets are still removed whole | Sanvaya requires 0.3.3 and adds patterns that start with fixed text. An earlier M5 draft capped repeats instead, which left long tokens and keys partly or wholly visible; it was replaced | Done |
 | K17 | In 0.3.2, `SqliteAuditStore` left its connection open if setting up failed, for example on a damaged file. **Fixed in Keelgate 0.3.3.** Other Keelgate stores not checked by Sanvaya | Sanvaya also checks the file with its own connection first | Done |
-| K18 | When a person rejects a request, or it expires, the loop closes the action itself on a resume, with no call to the tool gate, so the gate's records and spans show nothing of it | Sanvaya notes the approvals that a run was waiting for when it resumes, and the Passport lists them | A record of the decision from the loop |
-| K19 | A grant's tool cost is counted for that grant only, and each start or resume gets a new grant | Documented: tool cost starts again at each start or resume | A cost that follows the run |
-| K20 | `Loop.reconcile` settles an action whose outcome is unknown, but Sanvaya has no command that calls it, so such a run waits for a person with no tool to use | Documented. A command is planned | None |
-| K21 | A model verifier runs for every step and not only at the end, so it adds a model call to each | Documented in the settings | A choice of when it runs |
+| K18 | When a person rejects a request, or it expires, the loop closes the action itself on a resume, with no call to the tool gate, so the gate's records and spans show nothing of it | Sanvaya notes the approvals that a run was waiting for when it resumes, and the Passport lists them. **Built after M6 (D37):** each action that a rejection or expiry closes is also written to the audit chain as `agent.action.closed`. The gate's own spans still show nothing of it | A record of the decision from the loop |
+| K19 | A grant's tool cost is counted for that grant only, and each start or resume gets a new grant | **Built after M6 (D35):** `grant.max_cost` is the limit for the whole run. Each start or resume gets what the earlier ones left, and the Passport records it | None |
+| K20 | `Loop.reconcile` settles an action whose outcome is unknown, but Sanvaya has no command that calls it, so such a run waits for a person with no tool to use | **Built after M6 (D37):** `sanvaya reconcile list` and `reconcile settle`, run by a person at a terminal. It loads no operator code | None |
+| K21 | A model verifier runs for every step and not only at the end, so it adds a model call to each | **Built after M6 (D36):** the setting `verifier_runs`. `every_step` is the default and keeps the old behaviour. `final_answer` asks only when an answer is proposed | None |
 
 Keelgate also says of itself: "Do not point a production workload at this." Sanvaya v0.1 will be
 labelled alpha.
@@ -429,7 +432,9 @@ matches. CI also looks for that trace in Jaeger. **No live model has been tried.
 from this plan: budgets for an agent as such are not built (D32), and a model verifier is a route
 and not a model name. Found while testing and fixed: a rejected approval never reached a Passport,
 because the loop settles it without the tool gate (K18). Not built: runs in the background,
-streamed run events, and a command to settle an unknown outcome (K20).
+streamed run events.
+
+**After M6 (2026-12-01).** Built: the tool cost limit for a whole run (D35, K19), the `verifier_runs` setting (D36, K21), `sanvaya reconcile` (D37, K20) and the audit record of an action that a decision closed (D37, K18). All four are tested with simulated models and tools, and none has been tried with a live model.
 
 **M7 status (2026-12-02).** Built: `SECURITY.md`, `CHANGELOG.md`, `docs/ARCHITECTURE.md`,
 `docs/RELEASING.md`, a README that links them, and `.github/workflows/publish.yml`. The workflow

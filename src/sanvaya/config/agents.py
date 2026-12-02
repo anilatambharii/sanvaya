@@ -5,7 +5,7 @@ agent and a goal. Loading ``tools`` and ``context_sources`` runs operator code, 
 is part of the trusted base.
 """
 
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import Field, field_validator, model_validator
 
@@ -70,9 +70,19 @@ class AgentConfig(StrictModel):
     approval_ttl_seconds: Annotated[int, Field(ge=60, le=7 * 24 * 60 * 60)] = 24 * 60 * 60
     # A route whose model checks the answer before the run ends. Unset means no check.
     verifier_route: ModelName | None = None
+    # 'every_step' asks the verifier after each step of the loop, which is one more model call
+    # each time. 'final_answer' asks only when the model has proposed an answer; a step with no
+    # answer is let through without a call.
+    verifier_runs: Literal["every_step", "final_answer"] = "every_step"
     # Functions that return extra context for the model, such as notes from a document store.
     context_sources: tuple[EntryPoint, ...] = ()
     planner_max_tokens: Annotated[int, Field(ge=1, le=100_000)] = 1024
+
+    @model_validator(mode="after")
+    def _verifier_runs_needs_a_verifier(self) -> Self:
+        if self.verifier_runs != "every_step" and self.verifier_route is None:
+            raise ValueError("'verifier_runs' needs a 'verifier_route'")
+        return self
 
     @field_validator("capabilities")
     @classmethod
