@@ -118,6 +118,18 @@ def test_an_approval_is_given_at_a_terminal_and_the_run_can_then_continue(
     assert (approval["approver"], approval["decision"]) == ("dana", "CONSUMED")
 
 
+def test_a_long_name_with_control_characters_is_cut_and_cleaned(
+    agents: Make, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gateway = agents(lookup(), refund(120), say("Done."))
+    run, approval_id = waiting(gateway)
+    at_a_terminal(monkeypatch, "\x1b[31m" + "d" * 300, approval_id)
+    assert cli(gateway, "approvals", "approve", approval_id, team=True) == 0
+    gateway.resume(run["id"])
+    (approval,) = gateway.passport(run["id"], 2)["replay"]["approvals"]
+    assert approval["approver"] == "[31m" + "d" * 124
+
+
 def test_a_rejection_is_given_at_a_terminal_and_the_action_never_runs(
     agents: Make, monkeypatch: pytest.MonkeyPatch
 ) -> None:

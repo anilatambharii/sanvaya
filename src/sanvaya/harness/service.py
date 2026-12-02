@@ -31,7 +31,8 @@ from keelgate.policy import PolicyContext
 
 from sanvaya.background import Writes
 from sanvaya.budgets import Meter
-from sanvaya.config.agents import NO_TEAM_AGENT_TENANT, AgentConfig
+from sanvaya.config.agents import AgentConfig
+from sanvaya.config.base import NO_TEAM
 from sanvaya.config.settings import ClientKey, Settings
 from sanvaya.harness.llm import RoutedLLM
 from sanvaya.harness.record import REPLAY_MEANS, AgentDraft, Ending, Facts, build
@@ -68,7 +69,7 @@ _PAUSED = frozenset(
 
 def tenant_of(key: ClientKey | None) -> str:
     """The name that Keelgate keeps a team's runs, approvals and audit records under."""
-    return NO_TEAM_AGENT_TENANT if key is None else key.team
+    return NO_TEAM if key is None else key.team
 
 
 def status_of(reason: StopReason | None) -> Status:
@@ -454,7 +455,7 @@ class AgentRuns:
             agent=state.agent_id,
             status=status,
             stop_reason=None if reason is None else reason.value,
-            resumable=not state.finished,
+            resumable=not state.finished and not running,
             final_answer=state.final_answer,
             iteration=state.iteration,
             revision=revision,

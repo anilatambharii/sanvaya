@@ -529,6 +529,7 @@ def test_a_run_that_is_being_worked_on_cannot_be_started_again(agents: Make) -> 
     second, meanwhile, first = asyncio.run(scenario())
     assert (second.status_code, second.json()["error"]["code"]) == (409, "run_busy")
     assert meanwhile.json()["status"] == "running"
+    assert meanwhile.json()["resumable"] is False
     assert first.json()["status"] == "completed"
 
 

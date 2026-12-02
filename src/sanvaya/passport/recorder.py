@@ -14,9 +14,10 @@ from datetime import UTC, datetime
 from typing import Any, Protocol, TypeVar
 
 from sanvaya._brand import SLUG
-from sanvaya.audit import NO_TEAM_TENANT, AuditChain
+from sanvaya.audit import AuditChain
 from sanvaya.background import Writes
 from sanvaya.budgets import EMBEDDINGS, Charge
+from sanvaya.config.base import NO_TEAM
 from sanvaya.config.models import Config, RouteConfig
 from sanvaya.config.observability import PassportContent
 from sanvaya.config.spending import BudgetConfig
@@ -208,7 +209,7 @@ class Passports:
         header = passport.header
         try:
             entry = self.chain.append(
-                draft.caller.team or NO_TEAM_TENANT,
+                draft.caller.team or NO_TEAM,
                 SEALED_EVENT,
                 SLUG,
                 {

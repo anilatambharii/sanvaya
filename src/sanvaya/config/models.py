@@ -9,8 +9,8 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import Field, field_validator, model_validator
 
-from sanvaya.config.agents import NO_TEAM_AGENT_TENANT, AgentConfig
-from sanvaya.config.base import FilePath, ModelName, Name, SecretRef, StrictModel
+from sanvaya.config.agents import AgentConfig
+from sanvaya.config.base import NO_TEAM, FilePath, ModelName, Name, SecretRef, StrictModel
 from sanvaya.config.network import check_endpoint_url, is_cleartext_remote, is_loopback_host
 from sanvaya.config.observability import PassportConfig, TelemetryConfig
 from sanvaya.config.spending import (
@@ -202,8 +202,8 @@ class Config(StrictModel):
         for key in self.client_keys:
             if set(key.agents) - set(agents):
                 raise ValueError(f"client key '{key.name}' names an agent that is not defined")
-            if self.agents and key.team == NO_TEAM_AGENT_TENANT:
-                raise ValueError(f"'{NO_TEAM_AGENT_TENANT}' is reserved and cannot be a team name")
+            if key.team == NO_TEAM:
+                raise ValueError(f"'{NO_TEAM}' is reserved and cannot be a team name")
 
     @model_validator(mode="after")
     def _exposure_is_protected(self) -> Self:

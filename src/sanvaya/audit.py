@@ -18,10 +18,9 @@ from keelgate.audit import AuditError, AuditLog, AuditRecord, SqliteAuditStore
 
 from sanvaya.store import StoreError
 
-# Chains are separate for each tenant. A team name starts with a letter or digit, so these
-# two cannot be mistaken for a team.
+# Chains are separate for each tenant. A team name starts with a letter or digit, so the
+# server's own cannot be mistaken for a team, and no team may be called NO_TEAM.
 SERVER_TENANT = "_server"
-NO_TEAM_TENANT = "_local"
 
 
 @dataclass(frozen=True)

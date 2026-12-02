@@ -139,7 +139,8 @@ it, it shows as `CONSUMED` (approved and used) or `REJECTED`.
 
 Each finished Passport's hash is added to a **hash-chained audit log** (Keelgate's `AuditLog`), in
 a second file. It is `<sqlite_path>.audit` unless `store.audit_path` says otherwise. There is one
-chain for each team.
+chain for each team, and one named `no-team` for a server with no client keys. A run's loop
+steps, tool calls and approvals are in the same chain as its Passports.
 
 `passport verify` checks that the record fits the format, that it matches the hash in the chain
 and that the team's chain holds together.

@@ -28,12 +28,13 @@ from keelgate.loop import ActionStatus, SqliteCheckpointStore
 from sanvaya.cli.expose import os_user
 from sanvaya.cli.output import err, out
 from sanvaya.config import load_config
-from sanvaya.config.agents import NO_TEAM_AGENT_TENANT
+from sanvaya.config.base import NO_TEAM
 from sanvaya.config.settings import agents_dir_of, store_paths
-from sanvaya.exposure import MAX_STATEMENT_LENGTH
 from sanvaya.harness.runtime import APPROVALS, CHECKPOINTS
 
 NOTE_PREFIX = "decided at a terminal by operating system user"
+# Keelgate takes an approver id of up to this many characters.
+MAX_NAME_LENGTH = 128
 
 
 def run(action: str, config_path: Path, *, team: str | None, approval_id: str = "") -> int:
@@ -41,7 +42,7 @@ def run(action: str, config_path: Path, *, team: str | None, approval_id: str = 
     base = config_path.resolve().parent
     directory = agents_dir_of(config, base)
     paths = store_paths(config, base)
-    tenant = team or (NO_TEAM_AGENT_TENANT if not config.client_keys else None)
+    tenant = team or (NO_TEAM if not config.client_keys else None)
     problem = _problem(directory, paths, tenant)
     if problem is not None or directory is None or paths is None or tenant is None:
         err(f"error: {problem}")
@@ -114,7 +115,8 @@ def _decide(queue: ApprovalQueue, request: ApprovalRequest, tenant: str, *, appr
     out("")
     verb = "approve" if approve else "reject"
     try:
-        name = input("Your name: ").strip()[:MAX_STATEMENT_LENGTH]
+        # Control characters are removed: the name is kept in the audit log and the Passport.
+        name = sanitize_for_display(input("Your name: ")).strip()[:MAX_NAME_LENGTH]
         if input(f"To {verb}, type the approval id: ").strip() != request.request_id:
             err("Nothing was decided.")
             return 1

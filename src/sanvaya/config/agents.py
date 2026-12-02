@@ -19,8 +19,6 @@ Capability = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,63}:[a-z][a-z0-9_]
 
 # Keelgate's shipped pack and the rule that decides in it.
 DEFAULT_QUERY = "data.keelgate.finance_basic.decision"
-# The tenant that Keelgate sees when a server has no client keys, so no team.
-NO_TEAM_AGENT_TENANT = "no-team"
 
 
 class PolicyConfig(StrictModel):

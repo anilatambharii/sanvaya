@@ -232,7 +232,9 @@ asks a person about larger ones and refuses the largest. Its tools touch nothing
 
 ## Limits
 
-- **No live model has been tried.** Tool calling is the part most likely to differ.
+- **No live model has been tried.** Tool calling is the part most likely to differ. The
+  question to the model asks for `max_tokens`. Some newer OpenAI models want
+  `max_completion_tokens` instead, which is not handled.
 - A run ends when its call ends. Long runs hold a connection open. Background runs are planned.
 - One server process only. Run state and approvals are files on one machine.
 - A tool whose result is unknown after a crash waits for a person. Sanvaya has no command to

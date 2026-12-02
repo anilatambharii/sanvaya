@@ -15,7 +15,7 @@ from sanvaya._brand import SLUG
 from sanvaya.audit import AuditChain
 from sanvaya.cli.output import err, out
 from sanvaya.config import load_config
-from sanvaya.config.agents import NO_TEAM_AGENT_TENANT
+from sanvaya.config.base import NO_TEAM
 from sanvaya.config.settings import agents_dir_of, store_paths
 from sanvaya.harness.runtime import CHECKPOINTS
 from sanvaya.passport import problems
@@ -71,7 +71,7 @@ def _replay(row: PassportRow, directory: Path | None) -> int:
     if path is None or not path.is_file():
         err("error: there are no checkpoints, so there is nothing to replay")
         return 1
-    tenant = row.team or NO_TEAM_AGENT_TENANT
+    tenant = row.team or NO_TEAM
     checkpoints = SqliteCheckpointStore(path)
     try:
         report = asyncio.run(replay(Recording.from_store(checkpoints, tenant, run_id=row.run_id)))
