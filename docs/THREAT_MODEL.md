@@ -1,6 +1,6 @@
 # Threat model
 
-**Status: incomplete.** It covers what is built through milestone M5. It is updated whenever a
+**Status: incomplete.** It covers what is built through milestone M6. It is updated whenever a
 milestone adds a way to attack Sanvaya. It has **not** had an independent review.
 
 ## What is built
@@ -8,8 +8,9 @@ milestone adds a way to attack Sanvaya. It has **not** had an independent review
 Configuration loading, secret resolution, client authentication, TLS for incoming connections,
 exposure approval, `GET /healthz`, `GET /v1/models`, chat completions and embeddings for
 OpenAI, OpenAI-compatible, Anthropic and Gemini providers, spend records, budgets, an exact
-cache, Agent Passports for requests with a hash-chained audit log, and OpenTelemetry traces sent
-to a configured collector. On disk, Sanvaya stores exposure approvals and their log. With a `store`, it also keeps a
+cache, Agent Passports for requests with a hash-chained audit log, OpenTelemetry traces sent
+to a configured collector, and **agent runs**: Keelgate's loop and tool gate, run through the same
+routes and budgets, with approval by a person at a terminal. On disk, Sanvaya stores exposure approvals and their log. With a `store`, it also keeps a
 SQLite file with spend records, budget totals and, for routes with a cache, **answers as they
 are**. The same file holds a Passport for each request, with a redacted copy of the request
 unless `hash_only` is set. It does not log prompts or answers. For Claude and Gemini routes it keeps
@@ -32,7 +33,8 @@ arguments and its reasoning data.
 | Audit log | It is what shows that a Passport or an approval record was not edited |
 | Traces and collector token | Traces show who used which model and when. The token lets someone write to the collector |
 
-Agent actions are not handled yet.
+| Agent state files | They hold goals, tool arguments, tool results and approval requests, unredacted |
+| Agent tools and policy | They decide what an agent can do. They are code and rules written by the operator |
 
 ## Who we trust
 
@@ -88,7 +90,17 @@ changing `base_url`. Review changes to it as you would review code.
 | T35 | Traces send data somewhere unintended, or are read or changed on the way | Nothing is sent without `telemetry`. One configured address, with `https://` unless loopback or an explicit exception. Certificates verified, redirects not followed, proxy, netrc and `OTEL_EXPORTER_*` variables ignored. A test records every connection of a running gateway | The test sees connections made through Python's sockets, not by compiled code. Other `OTEL_*` variables can add labels, change sampling or switch tracing off. Team, key, route and model names are in traces. Dropped batches are only logged |
 | T36 | A client makes redaction use so much time that others wait | Only requests up to 256 KiB and 64 levels are copied, and the patterns take about linear time (Keelgate 0.3.3 or later). Redaction runs off the event loop. A test times long awkward inputs | Redaction still takes time, up to about half a second for the worst input tried on the development machine. A private key header with no end line hides everything after it. Hashing and parsing grow with the request size limit. No rate limit |
 | T37 | The local trace tools are reached from another machine | Every published port in the Compose file names `127.0.0.1`, and a test fails otherwise | Neither tool asks for a password, so any local user can read traces. What Docker really exposes depends on its version and settings, which are not checked |
+| T38 | A caller, or text a model reads, makes an agent do what it should not | A caller names only an agent and a goal. Tools, capabilities, policy and limits come from the settings. Every tool call goes through Keelgate's tool gate: grant, capability, argument check, policy and, where the policy asks, a person. Tool output is fenced and labelled as untrusted. Only paper and simulation modes pass. A key may run only the agents it lists | **Text can still talk a model into an action that the policy allows**, such as a small refund. The policy is only as good as its rules and limits. A tool is Python code, and nothing sandboxes it. Only tools that go through the gate are governed. Tested with simulated models only |
+| T39 | An agent's caller, or the agent, approves its own action | There is no HTTP route that decides an approval. Deciding needs an interactive terminal, and no flag, variable or setting answers for the person. An approval is for one action with exactly its arguments, is used once and expires. The requester cannot decide. Evidence from the model is shown with control characters removed, and a signoff needs a code | **Sanvaya does not know who is typing.** A program running as the same user, or anyone who can write the approval file, can decide. The name is typed, and the operating system user is recorded beside it. Approvals are not signed |
+| T40 | One team sees, resumes or reads another team's run | Runs, approvals, checkpoints and audit records are kept by team. Another team's run looks like one that does not exist, for a read, a resume and a Passport | Anyone who can read the files sees every team. `passport` and `approvals` read the files directly |
+| T41 | Secrets and personal data sit in an agent's files | A goal that holds a configured key, or text shaped like one, is refused. Passports and spans are redacted as in T31 and T32. The files are in a folder that only the owner can open, on Linux and macOS | **Checkpoints, approval requests and the audit log keep goals, tool arguments, tool results and the model's reasons as they are.** A tool result or a model that repeats a secret leaves it there. Not encrypted. Never deleted. Windows permissions are not set |
+| T42 | Operator code does harm | Only the settings name code, and a caller never can. A tool that needs a capability the agent does not list stops start-up | **The configuration file is part of the trusted base.** Loading it runs its code, in this process, with this user's permissions, and so does a tool |
+| T43 | A run repeats an action, runs twice at once, or loses its place | The plan is saved before any action runs. A write has an id, and a repeat is answered from the stored result. A second start or resume of a run that is being worked on is refused. A run goes on when its caller goes away. A result that is not known waits for a person | The lock is in one process, so there can be only one server. Sanvaya has no command yet to settle an unknown result. A tool without a safe id can do harm twice |
+| T44 | An agent spends without limit | A run stops at its step, token, dollar and time limits. Its model calls count against the budgets of the key, team and route. A tool's cost counts against the grant | **No budget for an agent as such,** no limit on how many runs start, and a hard budget is not an exact cap (T28). A grant's tool cost starts again at each resume |
+| T45 | A person approves something they were misled about | They see the tool, the exact arguments, the policy's reasons and the model's own explanation as plain text | **The explanation is from the model and can mislead.** Sanvaya cannot check it. A person can still approve what they should not |
+| T46 | A Passport of a run is wrong or missing parts | Each revision is written before work, sealed once and checked by `passport verify`. Tool calls, policy decisions and approvals are noted by wrappers that pass everything on unchanged | A rejection or expiry that the loop settles itself is noted from the saved state. A revision describes its own start or resume, not the whole run. Not signed. T33 applies |
 
 ## Not covered yet
 
-Guardrails on prompts and answers, Postgres and agent tools. Each is added here in the milestone that builds it.
+Guardrails on prompts and answers, managed memory, Postgres, and agents that start other agents.
+Each is added here in the milestone that builds it.
