@@ -46,7 +46,7 @@ jobs:
 
       - name: The wheel works in a clean environment
         env:
-          OPENAI_API_KEY: placeholder
+          OPENAI_API_KEY: placeholder # pragma: allowlist secret
         run: |
           work="$(mktemp -d)"
           cp examples/sanvaya.yaml "$work/"
