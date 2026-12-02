@@ -431,6 +431,17 @@ and not a model name. Found while testing and fixed: a rejected approval never r
 because the loop settles it without the tool gate (K18). Not built: runs in the background,
 streamed run events, and a command to settle an unknown outcome (K20).
 
+**M7 status (2026-12-02).** Built: `SECURITY.md`, `CHANGELOG.md`, `docs/ARCHITECTURE.md`,
+`docs/RELEASING.md`, a README that links them, and `.github/workflows/publish.yml`. The workflow
+runs on a `v*` tag or by hand. It checks that the tag matches the version, builds, runs
+`twine check`, runs the wheel in a clean environment, writes a CycloneDX SBOM with `uv export` (no
+new dependency), and publishes only after a person approves the `pypi` environment. A manual run
+publishes nothing. Checked here: the wheel builds, `twine check --strict` passes, and
+`sanvaya check` and `sanvaya up` work from the wheel in a clean environment, with `/healthz` and
+`/v1/models` answering. **Not checked:** the publish job itself, which needs the PyPI setup in
+[docs/RELEASING.md](docs/RELEASING.md). `sanvaya` was not on PyPI on 2026-12-02, which does not
+reserve it. **None of the launch gates in section 11 is done.** No tag has been made.
+
 **Local limits:** this machine has Python 3.11.0 and `uv`, but no Docker, OPA or `make` on the path.
 Collector and Jaeger checks can only run in CI unless you install Docker.
 

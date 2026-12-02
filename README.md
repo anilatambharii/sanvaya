@@ -112,9 +112,17 @@ The HTTPS tests need the `openssl` command. They create temporary certificates f
 
 ## Security
 
-See the [threat model](docs/THREAT_MODEL.md), which is incomplete and has not been independently
-reviewed. A private way to report vulnerabilities is planned before v0.1 is announced. Until then,
-please do not post exploit details in a public issue.
+To report a vulnerability, follow [SECURITY.md](SECURITY.md). Please do not post exploit details in
+a public issue. The private reporting link there works only once the maintainer has turned it on,
+and that has not been checked yet.
+
+The [threat model](docs/THREAT_MODEL.md) is incomplete and has not been independently reviewed.
+
+## More
+
+[Architecture](docs/ARCHITECTURE.md), [configuration](docs/CONFIG.md),
+[agent runs](docs/AGENTS.md), [Agent Passport](docs/PASSPORT.md),
+[releasing](docs/RELEASING.md) and the [changelog](CHANGELOG.md).
 
 ## License
 
