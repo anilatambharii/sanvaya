@@ -90,7 +90,7 @@ uv run sanvaya check --config examples/sanvaya.yaml
 uv run sanvaya up --config examples/sanvaya.yaml
 ```
 
-In PowerShell, set the variable with `$env:OPENAI_API_KEY = "placeholder"` instead of `export`.
+In PowerShell, set the variable with `$env:OPENAI_API_KEY = "placeholder"` instead of `export`. <!-- pragma: allowlist secret -->
 `check` does not contact a provider, so a placeholder passes it. A real call also needs a real
 model name in place of `replace-with-a-model-name` in the example, and a real key. `up` keeps
 running in that terminal until you stop it with Ctrl+C.
