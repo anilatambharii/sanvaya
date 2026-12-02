@@ -436,6 +436,17 @@ streamed run events.
 
 **After M6 (2026-12-01).** Built: the tool cost limit for a whole run (D35, K19), the `verifier_runs` setting (D36, K21), `sanvaya reconcile` (D37, K20) and the audit record of an action that a decision closed (D37, K18). All four are tested with simulated models and tools, and none has been tried with a live model.
 
+**M7 status (2026-12-02).** Built: `SECURITY.md`, `CHANGELOG.md`, `docs/ARCHITECTURE.md`,
+`docs/RELEASING.md`, a README that links them, and `.github/workflows/publish.yml`. The workflow
+runs on a `v*` tag or by hand. It checks that the tag matches the version, builds, runs
+`twine check`, runs the wheel in a clean environment, writes a CycloneDX SBOM with `uv export` (no
+new dependency), and publishes only after a person approves the `pypi` environment. A manual run
+publishes nothing. Checked here: the wheel builds, `twine check --strict` passes, and
+`sanvaya check` and `sanvaya up` work from the wheel in a clean environment, with `/healthz` and
+`/v1/models` answering. **Not checked:** the publish job itself, which needs the PyPI setup in
+[docs/RELEASING.md](docs/RELEASING.md). `sanvaya` was not on PyPI on 2026-12-02, which does not
+reserve it. **None of the launch gates in section 11 is done.** No tag has been made.
+
 **Local limits:** this machine has Python 3.11.0 and `uv`, but no Docker, OPA or `make` on the path.
 Collector and Jaeger checks can only run in CI unless you install Docker.
 
