@@ -1,7 +1,6 @@
 """``sanvaya expose``, and what ``check`` and ``up`` say about exposure."""
 
 import io
-from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
 
@@ -9,11 +8,7 @@ import pytest
 
 from sanvaya.cli import expose, main
 from support import CLIENT_KEY, ENV, PROVIDER_KEY, WriteConfig, client_key_entry
-
-
-class Terminal(io.StringIO):
-    def isatty(self) -> bool:
-        return True
+from terminal import at_a_terminal
 
 
 @pytest.fixture(autouse=True)
@@ -26,21 +21,6 @@ def environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 @pytest.fixture
 def config(write_config: WriteConfig) -> str:
     return str(write_config(server={"tls": {"mode": "proxy"}}, client_keys=[client_key_entry()]))
-
-
-def at_a_terminal(monkeypatch: pytest.MonkeyPatch, *answers: str) -> None:
-    """Simulate a person typing. Only tests can do this: the command has no such option."""
-    monkeypatch.setattr("sys.stdin", Terminal())
-    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
-    replies: Iterator[str] = iter(answers)
-
-    def reply(_prompt: str) -> str:
-        try:
-            return next(replies)
-        except StopIteration:
-            raise EOFError from None
-
-    monkeypatch.setattr("builtins.input", reply)
 
 
 def run(*args: str, config: str) -> int:

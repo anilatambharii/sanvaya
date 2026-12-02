@@ -61,6 +61,13 @@ class ApprovalStore:
         state_dir = Path(override).expanduser() if override else Path.home() / f".{SLUG}"
         return cls(state_dir.resolve(), config_path)
 
+    def current(self) -> Approval | None:
+        """The approval on file, whether or not it still fits, or None if none can be read."""
+        try:
+            return self._read()
+        except ExposureError:
+            return None
+
     def check(self, surface: Surface, now: datetime) -> Verdict:
         try:
             approval = self._read()

@@ -6,16 +6,20 @@ from collections.abc import Callable
 
 import uvicorn
 
+from sanvaya.audit import AuditChain
 from sanvaya.config.settings import Settings
 from sanvaya.exposure import (
+    SERVER_STOPPED,
     ApprovalStore,
     ExposureError,
     ExposureGuard,
     listen_address,
     needs_approval,
+    record_in_chain,
     surface_of,
 )
 from sanvaya.gateway.app import create_app
+from sanvaya.store import StoreError
 
 logger = logging.getLogger(__name__)
 
@@ -26,9 +30,15 @@ SHUTDOWN_GRACE_SECONDS = 5
 class Server(uvicorn.Server):
     """A Uvicorn server that stops when its exposure approval no longer holds."""
 
-    def __init__(self, config: uvicorn.Config, exposure: ExposureGuard | None) -> None:
+    def __init__(
+        self,
+        config: uvicorn.Config,
+        exposure: ExposureGuard | None,
+        chain: AuditChain | None = None,
+    ) -> None:
         super().__init__(config)
         self.exposure = exposure
+        self.chain = chain
         self.stop_reason: str | None = None
 
     async def on_tick(self, counter: int) -> bool:
@@ -39,13 +49,18 @@ class Server(uvicorn.Server):
                 self._log_stop(self.exposure, self.stop_reason)
         return await super().on_tick(counter)
 
-    @staticmethod
-    def _log_stop(exposure: ExposureGuard, reason: str) -> None:
+    def _log_stop(self, exposure: ExposureGuard, reason: str) -> None:
+        # Stopping matters more than either record of it.
         try:
             exposure.store.record("server_stopped", exposure.approval, detail=reason)
         except OSError:
-            # Stopping matters more than the log line.
             logger.exception("the exposure log could not be written")
+        if self.chain is None:
+            return
+        try:
+            record_in_chain(self.chain, SERVER_STOPPED, exposure.approval, detail=reason)
+        except StoreError:
+            logger.exception("the audit chain could not be written")
 
 
 def build_server(settings: Settings, approvals: ApprovalStore | None = None) -> Server:
@@ -69,6 +84,7 @@ def build_server(settings: Settings, approvals: ApprovalStore | None = None) -> 
             timeout_graceful_shutdown=None if exposure is None else SHUTDOWN_GRACE_SECONDS,
         ),
         exposure,
+        None if settings.audit_path is None else AuditChain(settings.audit_path),
     )
 
 

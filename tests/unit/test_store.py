@@ -289,7 +289,7 @@ def test_opening_again_keeps_what_is_stored(store: SqliteStore, path: Path) -> N
     again = SqliteStore(path)
     again.open()
     assert again.cache_get("platform", "k", NOW) == "kept"
-    assert rows(path, "SELECT version FROM schema_migrations") == [(1,)]
+    assert rows(path, "SELECT version FROM schema_migrations") == [(1,), (2,)]
 
 
 def test_a_database_from_a_newer_version_is_refused(store: SqliteStore, path: Path) -> None:

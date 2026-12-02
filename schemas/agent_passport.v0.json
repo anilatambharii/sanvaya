@@ -1,0 +1,1081 @@
+{
+  "$defs": {
+    "Allowed": {
+      "additionalProperties": false,
+      "properties": {
+        "budgets": {
+          "items": {
+            "$ref": "#/$defs/BudgetApplied"
+          },
+          "title": "Budgets",
+          "type": "array"
+        },
+        "execution_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "const": "not applicable",
+              "type": "string"
+            }
+          ],
+          "title": "Execution Mode"
+        },
+        "exposure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExposureApproval"
+            },
+            {
+              "const": "not applicable",
+              "type": "string"
+            }
+          ],
+          "title": "Exposure"
+        },
+        "grant": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "const": "not applicable",
+              "type": "string"
+            }
+          ],
+          "title": "Grant"
+        },
+        "guardrails": {
+          "items": {
+            "$ref": "#/$defs/GuardrailConfigured"
+          },
+          "title": "Guardrails",
+          "type": "array"
+        },
+        "limits": {
+          "$ref": "#/$defs/Limits"
+        },
+        "operation": {
+          "title": "Operation",
+          "type": "string"
+        },
+        "policy": {
+          "items": {
+            "$ref": "#/$defs/PolicyUsed"
+          },
+          "title": "Policy",
+          "type": "array"
+        },
+        "route": {
+          "title": "Route",
+          "type": "string"
+        },
+        "targets": {
+          "items": {
+            "$ref": "#/$defs/TargetAllowed"
+          },
+          "title": "Targets",
+          "type": "array"
+        },
+        "tools": {
+          "items": {
+            "$ref": "#/$defs/ToolAllowed"
+          },
+          "title": "Tools",
+          "type": "array"
+        }
+      },
+      "required": [
+        "route",
+        "operation",
+        "targets",
+        "limits",
+        "budgets",
+        "grant",
+        "tools",
+        "policy",
+        "execution_mode",
+        "exposure",
+        "guardrails"
+      ],
+      "title": "Allowed",
+      "type": "object"
+    },
+    "ApprovalDecision": {
+      "additionalProperties": false,
+      "properties": {
+        "approver": {
+          "title": "Approver",
+          "type": "string"
+        },
+        "decided_at": {
+          "title": "Decided At",
+          "type": "string"
+        },
+        "decision": {
+          "title": "Decision",
+          "type": "string"
+        },
+        "tier": {
+          "title": "Tier",
+          "type": "string"
+        }
+      },
+      "required": [
+        "approver",
+        "decided_at",
+        "tier",
+        "decision"
+      ],
+      "title": "ApprovalDecision",
+      "type": "object"
+    },
+    "AuditReference": {
+      "additionalProperties": false,
+      "description": "Where the hash of this Passport is in the audit chain.",
+      "properties": {
+        "hash": {
+          "title": "Hash",
+          "type": "string"
+        },
+        "seq": {
+          "title": "Seq",
+          "type": "integer"
+        },
+        "tenant": {
+          "title": "Tenant",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tenant",
+        "seq",
+        "hash"
+      ],
+      "title": "AuditReference",
+      "type": "object"
+    },
+    "BudgetApplied": {
+      "additionalProperties": false,
+      "properties": {
+        "limit_usd": {
+          "title": "Limit Usd",
+          "type": "string"
+        },
+        "mode": {
+          "title": "Mode",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "period": {
+          "title": "Period",
+          "type": "string"
+        },
+        "scope_kind": {
+          "title": "Scope Kind",
+          "type": "string"
+        },
+        "scope_value": {
+          "title": "Scope Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "scope_kind",
+        "scope_value",
+        "period",
+        "limit_usd",
+        "mode"
+      ],
+      "title": "BudgetApplied",
+      "type": "object"
+    },
+    "ContextSource": {
+      "additionalProperties": false,
+      "properties": {
+        "origin": {
+          "title": "Origin",
+          "type": "string"
+        },
+        "published_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "const": "not applicable",
+              "type": "string"
+            }
+          ],
+          "title": "Published At"
+        },
+        "sha256": {
+          "title": "Sha256",
+          "type": "string"
+        },
+        "trust": {
+          "title": "Trust",
+          "type": "string"
+        },
+        "use": {
+          "enum": [
+            "offered",
+            "sent"
+          ],
+          "title": "Use",
+          "type": "string"
+        }
+      },
+      "required": [
+        "origin",
+        "trust",
+        "published_at",
+        "sha256",
+        "use"
+      ],
+      "title": "ContextSource",
+      "type": "object"
+    },
+    "ExposureApproval": {
+      "additionalProperties": false,
+      "description": "The approval under which the server could be reached from beyond its machine.",
+      "properties": {
+        "approval_id": {
+          "title": "Approval Id",
+          "type": "string"
+        },
+        "approved_at": {
+          "title": "Approved At",
+          "type": "string"
+        },
+        "approved_by": {
+          "title": "Approved By",
+          "type": "string"
+        },
+        "expires_at": {
+          "title": "Expires At",
+          "type": "string"
+        },
+        "method": {
+          "title": "Method",
+          "type": "string"
+        }
+      },
+      "required": [
+        "approval_id",
+        "method",
+        "approved_by",
+        "approved_at",
+        "expires_at"
+      ],
+      "title": "ExposureApproval",
+      "type": "object"
+    },
+    "GuardrailConfigured": {
+      "additionalProperties": false,
+      "properties": {
+        "location": {
+          "title": "Location",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "location"
+      ],
+      "title": "GuardrailConfigured",
+      "type": "object"
+    },
+    "GuardrailResult": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "title": "Action",
+          "type": "string"
+        },
+        "location": {
+          "title": "Location",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "location",
+        "action"
+      ],
+      "title": "GuardrailResult",
+      "type": "object"
+    },
+    "Header": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "const": "not applicable",
+              "type": "string"
+            }
+          ],
+          "title": "Agent"
+        },
+        "audit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AuditReference"
+            },
+            {
+              "const": "not applicable",
+              "type": "string"
+            }
+          ],
+          "title": "Audit"
+        },
+        "ended_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "const": "not applicable",
+              "type": "string"
+            }
+          ],
+          "title": "Ended At"
+        },
+        "key_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "const": "not applicable",
+              "type": "string"
+            }
+          ],
+          "title": "Key Name"
+        },
+        "kind": {
+          "enum": [
+            "request",
+            "agent_run"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "parent_run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "const": "not applicable",
+              "type": "string"
+            }
+          ],
+          "title": "Parent Run Id"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "started_at": {
+          "title": "Started At",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "incomplete",
+            "completed",
+            "failed"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "team": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "const": "not applicable",
+              "type": "string"
+            }
+          ],
+          "title": "Team"
+        }
+      },
+      "required": [
+        "run_id",
+        "kind",
+        "team",
+        "key_name",
+        "agent",
+        "parent_run_id",
+        "started_at",
+        "ended_at",
+        "status",
+        "revision",
+        "audit"
+      ],
+      "title": "Header",
+      "type": "object"
+    },
+    "Knew": {
+      "additionalProperties": false,
+      "properties": {
+        "as_of": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "const": "not applicable",
+              "type": "string"
+            }
+          ],
+          "title": "As Of"
+        },
+        "context_sources": {
+          "items": {
+            "$ref": "#/$defs/ContextSource"
+          },
+          "title": "Context Sources",
+          "type": "array"
+        },
+        "memory": {
+          "items": {
+            "$ref": "#/$defs/MemoryItem"
+          },
+          "title": "Memory",
+          "type": "array"
+        },
+        "model_calls": {
+          "items": {
+            "$ref": "#/$defs/ModelCall"
+          },
+          "title": "Model Calls",
+          "type": "array"
+        },
+        "transformations": {
+          "items": {
+            "$ref": "#/$defs/Transformation"
+          },
+          "title": "Transformations",
+          "type": "array"
+        }
+      },
+      "required": [
+        "as_of",
+        "context_sources",
+        "memory",
+        "transformations",
+        "model_calls"
+      ],
+      "title": "Knew",
+      "type": "object"
+    },
+    "Limits": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt_timeout_seconds": {
+          "title": "Attempt Timeout Seconds",
+          "type": "number"
+        },
+        "cache_ttl_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "const": "not applicable",
+              "type": "string"
+            }
+          ],
+          "title": "Cache Ttl Seconds"
+        },
+        "retries_per_target": {
+          "title": "Retries Per Target",
+          "type": "integer"
+        },
+        "total_timeout_seconds": {
+          "title": "Total Timeout Seconds",
+          "type": "number"
+        }
+      },
+      "required": [
+        "retries_per_target",
+        "attempt_timeout_seconds",
+        "total_timeout_seconds",
+        "cache_ttl_seconds"
+      ],
+      "title": "Limits",
+      "type": "object"
+    },
+    "MemoryItem": {
+      "additionalProperties": false,
+      "properties": {
+        "record_id": {
+          "title": "Record Id",
+          "type": "string"
+        },
+        "scope": {
+          "title": "Scope",
+          "type": "string"
+        },
+        "tier": {
+          "title": "Tier",
+          "type": "string"
+        },
+        "use": {
+          "enum": [
+            "offered",
+            "sent"
+          ],
+          "title": "Use",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "record_id",
+        "version",
+        "scope",
+        "tier",
+        "use"
+      ],
+      "title": "MemoryItem",
+      "type": "object"
+    },
+    "ModelCall": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt": {
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "messages_sha256": {
+          "title": "Messages Sha256",
+          "type": "string"
+        },
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "provider": {
+          "title": "Provider",
+          "type": "string"
+        }
+      },
+      "required": [
+        "attempt",
+        "provider",
+        "model",
+        "messages_sha256"
+      ],
+      "title": "ModelCall",
+      "type": "object"
+    },
+    "ModelIdentity": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "provider": {
+          "title": "Provider",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "model"
+      ],
+      "title": "ModelIdentity",
+      "type": "object"
+    },
+    "PolicyUsed": {
+      "additionalProperties": false,
+      "properties": {
+        "engine": {
+          "title": "Engine",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "engine",
+        "version"
+      ],
+      "title": "PolicyUsed",
+      "type": "object"
+    },
+    "ProviderAttempt": {
+      "additionalProperties": false,
+      "properties": {
+        "called": {
+          "title": "Called",
+          "type": "boolean"
+        },
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "number": {
+          "title": "Number",
+          "type": "integer"
+        },
+        "outcome": {
+          "title": "Outcome",
+          "type": "string"
+        },
+        "provider": {
+          "title": "Provider",
+          "type": "string"
+        },
+        "seconds": {
+          "title": "Seconds",
+          "type": "number"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "const": "not applicable",
+              "type": "string"
+            }
+          ],
+          "title": "Status"
+        }
+      },
+      "required": [
+        "number",
+        "provider",
+        "model",
+        "outcome",
+        "status",
+        "seconds",
+        "called"
+      ],
+      "title": "ProviderAttempt",
+      "type": "object"
+    },
+    "Recorded": {
+      "additionalProperties": false,
+      "description": "Something that went in or came out. The hash is of the original.",
+      "properties": {
+        "content": {
+          "title": "Content"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "recording": {
+          "enum": [
+            "redacted",
+            "hash_only",
+            "not_kept"
+          ],
+          "title": "Recording",
+          "type": "string"
+        },
+        "sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "const": "not applicable",
+              "type": "string"
+            }
+          ],
+          "title": "Sha256"
+        }
+      },
+      "required": [
+        "name",
+        "sha256",
+        "recording",
+        "content"
+      ],
+      "title": "Recorded",
+      "type": "object"
+    },
+    "Replay": {
+      "additionalProperties": false,
+      "properties": {
+        "approvals": {
+          "items": {
+            "$ref": "#/$defs/ApprovalDecision"
+          },
+          "title": "Approvals",
+          "type": "array"
+        },
+        "attempts": {
+          "items": {
+            "$ref": "#/$defs/ProviderAttempt"
+          },
+          "title": "Attempts",
+          "type": "array"
+        },
+        "guardrail_results": {
+          "items": {
+            "$ref": "#/$defs/GuardrailResult"
+          },
+          "title": "Guardrail Results",
+          "type": "array"
+        },
+        "inputs": {
+          "items": {
+            "$ref": "#/$defs/Recorded"
+          },
+          "title": "Inputs",
+          "type": "array"
+        },
+        "outputs": {
+          "items": {
+            "$ref": "#/$defs/Recorded"
+          },
+          "title": "Outputs",
+          "type": "array"
+        },
+        "policy_decisions": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Policy Decisions",
+          "type": "array"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "replayable": {
+          "title": "Replayable",
+          "type": "boolean"
+        },
+        "trace_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "const": "not applicable",
+              "type": "string"
+            }
+          ],
+          "title": "Trace Id"
+        }
+      },
+      "required": [
+        "replayable",
+        "reason",
+        "trace_id",
+        "inputs",
+        "outputs",
+        "attempts",
+        "policy_decisions",
+        "approvals",
+        "guardrail_results"
+      ],
+      "title": "Replay",
+      "type": "object"
+    },
+    "Stopped": {
+      "additionalProperties": false,
+      "properties": {
+        "attempts_made": {
+          "title": "Attempts Made",
+          "type": "integer"
+        },
+        "cost_microusd": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "const": "not priced",
+              "type": "string"
+            }
+          ],
+          "title": "Cost Microusd"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "const": "not applicable",
+              "type": "string"
+            }
+          ],
+          "title": "Detail"
+        },
+        "finish_reasons": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Finish Reasons",
+          "type": "array"
+        },
+        "iterations": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "const": "not applicable",
+              "type": "string"
+            }
+          ],
+          "title": "Iterations"
+        },
+        "planner": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModelIdentity"
+            },
+            {
+              "const": "not applicable",
+              "type": "string"
+            }
+          ],
+          "title": "Planner"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "tokens": {
+          "$ref": "#/$defs/Tokens"
+        },
+        "usage_source": {
+          "enum": [
+            "provider",
+            "estimated",
+            "not applicable"
+          ],
+          "title": "Usage Source",
+          "type": "string"
+        },
+        "verifier": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModelIdentity"
+            },
+            {
+              "const": "not applicable",
+              "type": "string"
+            }
+          ],
+          "title": "Verifier"
+        },
+        "verifier_verdicts": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Verifier Verdicts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "reason",
+        "detail",
+        "finish_reasons",
+        "attempts_made",
+        "iterations",
+        "tokens",
+        "cost_microusd",
+        "usage_source",
+        "planner",
+        "verifier",
+        "verifier_verdicts"
+      ],
+      "title": "Stopped",
+      "type": "object"
+    },
+    "TargetAllowed": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "provider": {
+          "title": "Provider",
+          "type": "string"
+        },
+        "provider_type": {
+          "title": "Provider Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "provider_type",
+        "model"
+      ],
+      "title": "TargetAllowed",
+      "type": "object"
+    },
+    "Tokens": {
+      "additionalProperties": false,
+      "description": "Summed over every attempt that was charged.",
+      "properties": {
+        "cached_input": {
+          "title": "Cached Input",
+          "type": "integer"
+        },
+        "input": {
+          "title": "Input",
+          "type": "integer"
+        },
+        "output": {
+          "title": "Output",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "input",
+        "cached_input",
+        "output"
+      ],
+      "title": "Tokens",
+      "type": "object"
+    },
+    "ToolAllowed": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "schema_sha256": {
+          "title": "Schema Sha256",
+          "type": "string"
+        },
+        "side_effect": {
+          "title": "Side Effect",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "side_effect",
+        "schema_sha256"
+      ],
+      "title": "ToolAllowed",
+      "type": "object"
+    },
+    "Transformation": {
+      "additionalProperties": false,
+      "properties": {
+        "after_sha256": {
+          "title": "After Sha256",
+          "type": "string"
+        },
+        "approved_by": {
+          "title": "Approved By",
+          "type": "string"
+        },
+        "before_sha256": {
+          "title": "Before Sha256",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "before_sha256",
+        "after_sha256",
+        "approved_by"
+      ],
+      "title": "Transformation",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "allowed": {
+      "$ref": "#/$defs/Allowed"
+    },
+    "header": {
+      "$ref": "#/$defs/Header"
+    },
+    "knew": {
+      "$ref": "#/$defs/Knew"
+    },
+    "passport_version": {
+      "const": "0",
+      "title": "Passport Version",
+      "type": "string"
+    },
+    "replay": {
+      "$ref": "#/$defs/Replay"
+    },
+    "stopped": {
+      "$ref": "#/$defs/Stopped"
+    }
+  },
+  "required": [
+    "passport_version",
+    "header",
+    "allowed",
+    "knew",
+    "stopped",
+    "replay"
+  ],
+  "title": "Sanvaya Agent Passport, version 0",
+  "type": "object"
+}

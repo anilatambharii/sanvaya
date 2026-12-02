@@ -4,8 +4,8 @@ Sanvaya reads one file, `sanvaya.yaml`. Start from [the example](../examples/san
 file describes shape and types in [a JSON Schema](../schemas/sanvaya_config.v0.json). Rules that
 involve several fields are checked only by `sanvaya check`.
 
-This page covers what is built. Telemetry and agents are **planned** and have no settings yet.
-Unknown settings are refused.
+This page covers what is built. Agent runs are **planned** and have no settings yet. Unknown
+settings are refused.
 
 ```bash
 sanvaya check --config sanvaya.yaml
@@ -135,6 +135,12 @@ terminal or write the approval file. Signed approvals with a key that such a pro
 in front of a loopback server, or container port publishing. It cannot tell whether an address is
 reachable from the internet. Other programs on your machine can reach a loopback port. Code that
 imports Sanvaya and changes it is outside these checks.
+
+With a `store`, approvals, revocations and an approved server's starts and stops are also added
+to the [audit log](PASSPORT.md#checking-a-passport). An approval that cannot be added is not
+granted, and an approved server that cannot add its start does not run. Revoking always works;
+if it cannot be added, `revoke` says so. Passports of requests served under an approval name
+it.
 
 ## `client_keys`
 
@@ -267,9 +273,9 @@ Passports that record attempts are **planned** (milestone M5).
 
 ## `store`
 
-Sanvaya keeps spend records, budget totals and cached answers in a SQLite file. It keeps none of
-these unless you set `store`. `prices`, `budgets` and route caches need it. Postgres is
-**planned**.
+Sanvaya keeps spend records, budget totals, cached answers and [Agent Passports](PASSPORT.md) in
+a SQLite file, with an audit log in a second file. It keeps none of these unless you set
+`store`. `prices`, `budgets`, `passports` and route caches need it. Postgres is **planned**.
 
 ```yaml
 store:
@@ -279,14 +285,20 @@ store:
 | Setting | Default | Meaning |
 |---|---|---|
 | `sqlite_path` | required | The database file. It must be outside any Git repository |
+| `audit_path` | `<sqlite_path>.audit` | The [audit log](PASSPORT.md#checking-a-passport), a separate file, also outside any Git repository |
 | `reservation_ttl_seconds` | `3600` | How long a [hold](#how-a-budget-is-checked) lasts if it is never ended, from 60 to 86400 |
 
 `up` creates the file and its tables, and updates the tables of an older version. It refuses a
 database written by a newer version. `check` does not open the database.
 
-**Protect this file.** Cached answers are stored as they are, without redaction or encryption. On
-Linux and macOS a new file can be read by its owner only. Windows permissions are not set or
-checked. Use a local disk, not a network share. Sanvaya does not delete old spend records.
+**Protect both files.** Cached answers are stored as they are, without redaction or encryption.
+Unless you set `passports.content: hash_only`, Passports keep a redacted copy of every request,
+and [redaction misses things](PASSPORT.md#what-is-kept-of-your-data). On Linux and macOS a new
+file can be read by its owner only. Windows permissions are not set or checked. Use a local
+disk, not a network share. Sanvaya does not delete old spend records or Passports.
+
+**With a store, the database must work for requests to be served.** Each request's Passport is
+started before anything else happens. If it cannot be written, the request is refused.
 
 ## `prices`
 
@@ -393,9 +405,11 @@ add later counts what was already spent under that name, for priced models, sinc
 set up. A renamed key, team or route starts from zero. Use **one server process**. Sharing a
 budget between servers is not supported.
 
-**If the database fails** and a hard budget applies, the request is refused with 503
-`store_unavailable`. Otherwise it goes ahead. If a record cannot be saved after the provider has
-answered, you still get the answer, and the server logs the record that was lost.
+**If the database fails** when a request arrives, the request is refused with 503
+`store_unavailable`, because its [Passport](PASSPORT.md) cannot be started. If it fails after
+that, a request under a hard budget is refused and any other goes ahead. If a record cannot be
+saved after the provider has answered, you still get the answer, and the server logs the record
+that was lost.
 
 ## Cache
 
@@ -421,8 +435,76 @@ routes:
 - A repeated request gets **the same answer**, even if the model would vary it or the provider has
   since updated the model. Turn the cache on only where that is right. A client cannot ask to skip
   it.
+- **Not kept either:** an answer that holds one of Sanvaya's configured keys, or text shaped like
+  a common API key, token or private key. The server logs a warning. Other secrets and personal
+  data in an answer **are** kept.
 - There is no total size limit. Expired answers are removed when a new one is saved. To empty the
   cache, delete the rows of the `cache` table.
+
+## `passports`
+
+With a `store`, every accepted request gets an [Agent Passport](PASSPORT.md).
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `content` | `redacted` | `redacted` keeps a redacted copy of each request. `hash_only` keeps no part of it. Answers are never copied |
+
+## `telemetry`
+
+Sends one OpenTelemetry trace for each accepted request, over OTLP/HTTP. **Without this section
+Sanvaya sends no trace anywhere.** It never falls back to a default address or to `OTEL_*`
+environment variables for one.
+
+```yaml
+telemetry:
+  traces_url: http://127.0.0.1:4318/v1/traces
+  # headers:
+  #   Authorization: {env: COLLECTOR_TOKEN}
+```
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `traces_url` | required | The full address for traces, usually ending in `/v1/traces` |
+| `headers` | none | Extra headers, such as a collector's token. Each value is a [secret reference](#secrets) that holds the whole header value |
+| `ca_bundle` | none | A PEM file of certificate authorities to trust instead of the usual ones |
+| `allow_insecure_http` | `false` | Allow `http://` to a host that is not loopback. `check` and `up` warn |
+| `service_name` | `sanvaya` | The service name on each trace |
+| `timeout_seconds` | `5` | Time allowed to send one batch, up to 60 |
+
+`https://` is required unless the host is loopback. Certificates are always verified. Redirects
+are not followed, and proxy variables, netrc files and `OTEL_EXPORTER_*` variables are ignored.
+Other OpenTelemetry variables can still change batching and sampling, add resource labels or
+switch tracing off (`OTEL_SDK_DISABLED`).
+
+Spans are sent in the background in batches. **A batch that cannot be sent is dropped** with a
+warning. Requests are not delayed or refused. Do not treat traces as a complete record; the
+Passport is the record. When the server stops, it tries to send what is waiting.
+
+Each trace has a span for the request, with the route, team, client key **name**, run id, stop
+reason, tokens and cost, and a span for each attempt at a provider. Spans hold **no prompt,
+answer or key**, and `OTEL_GENAI_CAPTURE_MESSAGE_CONTENT` cannot turn capture on. Everything is
+also redacted before it is sent. Team names, key names, route names and model names are
+visible to whoever reads your traces. A client's own `traceparent` header is ignored, and
+nothing is added to calls to providers.
+
+Attribute names that begin `gen_ai.` follow OpenTelemetry's GenAI conventions
+(`opentelemetry-semantic-conventions` 0.66b2). OpenTelemetry marks them as **in development**,
+so they may change.
+
+### Looking at traces on your own machine
+
+[`deploy/compose.yaml`](../deploy/compose.yaml) starts an OpenTelemetry Collector and Jaeger.
+It needs Docker.
+
+```bash
+docker compose -f deploy/compose.yaml up -d
+```
+
+Set `traces_url` to `http://127.0.0.1:4318/v1/traces`, send a request and open
+`http://127.0.0.1:16686`. Sanvaya runs on your machine, not in Compose. This is for local use:
+Jaeger keeps traces in memory and neither service asks for a password. Both ports are published
+on `127.0.0.1` only. How well Docker keeps such a port private depends on your Docker version
+and network settings, which Sanvaya cannot check. Do not change the address.
 
 ## Requests and errors
 
@@ -495,7 +577,7 @@ it. Know these limits:
 | 400 | `tool_state_unavailable`, `tool_turn_changed` | See [tool use](#tool-use-with-claude-and-gemini) |
 | 429 | `upstream_rate_limited` | The provider's rate limit. `Retry-After` is passed on |
 | 429 | `budget_exceeded` | A hard [budget](#budgets) has no room for the request |
-| 503 | `store_unavailable` | A hard budget could not be checked, so no provider was called |
+| 503 | `store_unavailable` | The request's Passport could not be started, or a hard budget could not be checked, so no provider was called |
 | other 4xx | `upstream_refused` | The provider refused the request. Its message is passed on, with its key removed |
 | 502 | `upstream_auth_error` | The provider refused **Sanvaya's** key or access |
 | 502 | `upstream_error`, `upstream_connection_error`, `upstream_bad_response` | The provider failed, could not be reached, or gave an unusable answer or a redirect |

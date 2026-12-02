@@ -12,7 +12,15 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from sanvaya.config.spending import Period, ScopeKind
-from sanvaya.store.base import Decision, Hold, Limit, Spend, StoreError, period_start
+from sanvaya.store.base import (
+    Decision,
+    Hold,
+    Limit,
+    PassportRow,
+    Spend,
+    StoreError,
+    period_start,
+)
 from sanvaya.store.migrate import load_migrations, pending
 
 BUSY_SECONDS = 10.0
@@ -23,6 +31,11 @@ _HELD = {
     ScopeKind.TEAM: "SELECT COALESCE(SUM(amount_microusd), 0) FROM reservations WHERE team = ?",
     ScopeKind.ROUTE: "SELECT COALESCE(SUM(amount_microusd), 0) FROM reservations WHERE route = ?",
 }
+_PASSPORTS = (
+    "SELECT run_id, revision, started_at, team, route, status, stop_reason, body FROM passports "
+)
+_PASSPORT_BY_RUN = _PASSPORTS + "WHERE run_id = ? ORDER BY revision DESC LIMIT 1"
+_PASSPORTS_NEWEST = _PASSPORTS + "ORDER BY started_at DESC, run_id LIMIT ?"
 _IN_PERIOD = {Period.DAY: " AND day = ?", Period.MONTH: " AND month = ?", Period.TOTAL: ""}
 
 
@@ -151,6 +164,42 @@ class SqliteStore:
                 "DO UPDATE SET answer = excluded.answer, expires_at = excluded.expires_at",
                 (team, key, value, expires_at),
             )
+
+    def passport_start(self, row: PassportRow) -> None:
+        with self._transaction() as db:
+            db.execute(
+                "INSERT INTO passports VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    row.run_id,
+                    row.revision,
+                    row.started_at,
+                    row.team,
+                    row.route,
+                    row.status,
+                    row.stop_reason,
+                    row.body,
+                ),
+            )
+
+    def passport_finish(self, row: PassportRow) -> None:
+        with self._transaction() as db:
+            changed = db.execute(
+                "UPDATE passports SET status = ?, stop_reason = ?, body = ? "
+                "WHERE run_id = ? AND revision = ? AND status = 'incomplete'",
+                (row.status, row.stop_reason, row.body, row.run_id, row.revision),
+            )
+            if changed.rowcount != 1:
+                raise StoreError("there is no unfinished Passport to complete")
+
+    def passport_get(self, run_id: str) -> PassportRow | None:
+        with self._connection() as db:
+            row = db.execute(_PASSPORT_BY_RUN, (run_id,)).fetchone()
+        return None if row is None else PassportRow(*row)
+
+    def passport_list(self, limit: int) -> list[PassportRow]:
+        with self._connection() as db:
+            rows = db.execute(_PASSPORTS_NEWEST, (limit,)).fetchall()
+        return [PassportRow(*row) for row in rows]
 
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:

@@ -5,9 +5,9 @@ from pathlib import Path
 
 from pydantic import SecretStr
 
+from sanvaya.config.base import SecretRef
 from sanvaya.config.errors import ConfigError
 from sanvaya.config.loader import read_yaml
-from sanvaya.config.models import SecretRef
 
 
 def load_secrets_file(path: Path) -> dict[str, SecretStr]:

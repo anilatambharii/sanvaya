@@ -1,4 +1,4 @@
-"""The command line: ``up``, ``check`` and ``expose``."""
+"""The command line: ``up``, ``check``, ``expose`` and ``passport``."""
 
 import argparse
 import os
@@ -7,10 +7,15 @@ from pathlib import Path
 
 from sanvaya import __version__
 from sanvaya._brand import DEFAULT_CONFIG_FILENAME, PRODUCT_NAME, SLUG
-from sanvaya.cli import expose
+from sanvaya.cli import expose, passport
 from sanvaya.cli.output import err, out
 from sanvaya.config import ConfigError, Settings, load_settings
-from sanvaya.exposure import ApprovalStore, ExposureError
+from sanvaya.exposure import (
+    SERVER_STARTED,
+    ApprovalStore,
+    ExposureError,
+    record_in_chain,
+)
 from sanvaya.gateway import base_url, build_server
 from sanvaya.store import StoreError
 
@@ -18,6 +23,14 @@ _EXPOSE_ACTIONS = (
     ("approve", "approve access from beyond this machine (asks you in a terminal)"),
     ("status", "show whether this configuration is approved"),
     ("revoke", "withdraw the approval"),
+)
+
+
+_MAX_LISTED = 10_000
+_PASSPORT_ACTIONS = (
+    ("list", "list the most recent Agent Passports"),
+    ("show", "print one Agent Passport"),
+    ("verify", "check one Agent Passport against the audit chain"),
 )
 
 
@@ -35,7 +48,32 @@ def build_parser() -> argparse.ArgumentParser:
     actions = exposure.add_subparsers(dest="action", required=True)
     for name, help_text in _EXPOSE_ACTIONS:
         _add_config_option(actions.add_parser(name, help=help_text, description=help_text))
+    _add_passport_commands(commands)
     return parser
+
+
+def _add_passport_commands(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    help_text = "read Agent Passports"
+    command = commands.add_parser("passport", help=help_text, description=help_text)
+    actions = command.add_subparsers(dest="action", required=True)
+    for name, help_text in _PASSPORT_ACTIONS:
+        action = actions.add_parser(name, help=help_text, description=help_text)
+        _add_config_option(action)
+        if name == "list":
+            action.add_argument(
+                "--limit",
+                type=_positive,
+                default=20,
+                help="how many to list (default: %(default)s)",
+            )
+        else:
+            action.add_argument("run_id", help="the run id, from 'passport list'")
+
+
+def _positive(text: str) -> int:
+    if not text.isdigit() or not 0 < int(text) <= _MAX_LISTED:
+        raise argparse.ArgumentTypeError(f"must be a number from 1 to {_MAX_LISTED}")
+    return int(text)
 
 
 def _add_config_option(command: argparse.ArgumentParser) -> None:
@@ -60,6 +98,16 @@ def _report(settings: Settings, approvals: ApprovalStore) -> None:
         out(f"route:       {route.model} -> {targets} (retries: {route.retries}{cache})")
     if settings.store_path is not None:
         out(f"store:       sqlite {settings.store_path} (not opened by this check)")
+        out(f"audit log:   {settings.audit_path}")
+    if settings.store_path is None:
+        out("passports:   off (they need a store)")
+    else:
+        kept = "redacted" if config.passports is None else config.passports.content.value
+        out(f"passports:   one for each request, content: {kept}")
+    if config.telemetry is None:
+        out("traces:      off (nothing is sent)")
+    else:
+        out(f"traces:      sent to {config.telemetry.traces_url}")
     for budget in config.budgets:
         kind, value = budget.scope
         out(
@@ -75,6 +123,8 @@ def _up(settings: Settings, approvals: ApprovalStore) -> int:
         server = build_server(settings, approvals)
         if server.exposure is not None:
             approvals.record("server_started", server.exposure.approval)
+            if server.chain is not None:
+                record_in_chain(server.chain, SERVER_STARTED, server.exposure.approval)
     except (ExposureError, OSError) as exc:
         err(f"error: not approved to be reached beyond this machine: {exc}")
         err(f"A person can approve it with: {SLUG} expose approve --config <your file>")
@@ -93,7 +143,15 @@ def _up(settings: Settings, approvals: ApprovalStore) -> int:
 def _run(args: argparse.Namespace) -> int:
     approvals = ApprovalStore.from_environment(os.environ, args.config)
     if args.command == "expose" and args.action == "revoke":
-        return expose.revoke(approvals)  # works even when the configuration is broken
+        # Works even when the configuration is broken.
+        return expose.revoke(approvals, args.config)
+    if args.command == "passport":
+        return passport.run(
+            args.action,
+            args.config,
+            run_id=getattr(args, "run_id", ""),
+            limit=getattr(args, "limit", 20),
+        )
     settings = load_settings(args.config, os.environ)
     for warning in settings.warnings:
         err(f"warning: {warning}")

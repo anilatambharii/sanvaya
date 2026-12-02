@@ -25,6 +25,14 @@ A self-hosted, open source control layer for AI models, by Ambharii Labs. Built 
   tools. Anthropic has no embeddings API. For
   [tool use](docs/CONFIG.md#tool-use-with-claude-and-gemini), Sanvaya keeps some model data in
   memory, which needs a single server process.
+- **An Agent Passport for each request** (with a store): a record of what it was allowed to do,
+  what was sent to which model, why it stopped, what it cost and whether it can be replayed (a
+  request cannot). Finished records are tied to a hash-chained audit log. By default they keep a
+  **redacted copy of the request, and redaction misses things**. See
+  [Agent Passport](docs/PASSPORT.md).
+- **OpenTelemetry traces,** sent only to a collector you configure, without prompts or answers.
+  A [Compose file](deploy/compose.yaml) runs a collector and Jaeger on your machine. See
+  [telemetry](docs/CONFIG.md#telemetry).
 - Client keys protect everything under `/v1`.
 - **HTTPS:** the server can serve HTTPS itself (TLS 1.2 or later) or run behind a TLS proxy.
   Plain HTTP is allowed on loopback only, or between a proxy and the server in proxy mode.
@@ -39,10 +47,8 @@ Everything in this list is **planned and not built**.
 
 For v0.1:
 
-- OpenTelemetry traces
-- An Agent Passport: a record of what a run was allowed to do, what it knew and when, why it
-  stopped and whether it can be replayed
-- Agent runs through Keelgate, **in paper or simulation mode only**
+- Agent runs through Keelgate, **in paper or simulation mode only**, with their Agent Passports
+  and replay
 
 Later:
 

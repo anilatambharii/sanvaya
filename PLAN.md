@@ -39,11 +39,14 @@ All recommendations below are approved.
 | D17 | What output limit does Claude get when the client sends none? | **Settled 2026-11-30:** 16,000 tokens, configurable per provider (`default_max_tokens`). |
 | D18 | May embeddings or a tool conversation fall back to another model? | **Settled 2026-11-30:** embeddings only to a target with the same model name. A tool conversation stays with the target that started it; a Claude or Gemini one has no fallback. |
 | D19 | What are the retry and time defaults? | **Settled 2026-11-30:** 1 retry per target, 600 seconds per attempt, 900 seconds in total. |
-| D20 | What is charged when the cost of a call is unknown? | **Chosen in M4, for review:** the whole hold for a timeout, lost connection, unreadable answer or broken stream; nothing for an error status, which can under-count. |
-| D21 | May a free call pass a used-up budget? | **Chosen in M4, for review:** yes, so that a free local model can still answer. |
-| D22 | What happens when the store fails? | **Chosen in M4, for review:** with a hard budget the request is refused; otherwise it goes ahead. |
-| D23 | What does the cache keep? | **Chosen in M4, for review:** non-streamed answers only: embeddings, and chat that finished with `stop`, from a route's first target. |
+| D20 | What is charged when the cost of a call is unknown? | **Settled 2026-11-30:** the whole hold for a timeout, lost connection, unreadable answer or broken stream; nothing for an error status, which can under-count. |
+| D21 | May a free call pass a used-up budget? | **Settled 2026-11-30:** yes, so that a free local model can still answer. |
+| D22 | What happens when the store fails? | **Settled 2026-11-30:** with a hard budget the request is refused; otherwise it goes ahead. **Narrowed in M5:** a request whose Passport cannot be started is refused first, as section 7 requires, so this applies only to failures after that. |
+| D23 | What does the cache keep? | **Settled 2026-11-30:** non-streamed answers only: embeddings, and chat that finished with `stop`, from a route's first target. |
 | D24 | Does v0.1 include a Postgres store? | **Settled 2026-11-30:** no. v0.1 ships with SQLite only. Postgres is planned, and the M4 acceptance was changed to match. |
+| D25 | When are Passports written? | **Chosen in M5, for review:** whenever a `store` is set, for every request that passes the key, body and route checks. Without a store there are none. There is no switch to turn them off while keeping a store. |
+| D26 | What does a request's Passport copy? | **Chosen in M5, for review:** the request, redacted (D3), up to 256 KiB. Of the answer only a hash, since D3 speaks of inputs and tool outputs. |
+| D27 | How are traces sent? | **Chosen in M5, for review:** only to `telemetry.traces_url`, through Sanvaya's own small exporter on `httpx`, because OpenTelemetry's reads headers, certificates and plug-ins from the environment, and proxies and netrc through `requests`. A batch is sent once. |
 
 ## 2. Architecture
 
@@ -136,7 +139,7 @@ At the repository root: `schemas/agent_passport.v0.json` and `schemas/sanvaya_co
 ## 4. Keelgate APIs to reuse
 
 Each symbol below was checked against `docs/api-contract.md`. `*` marks **provisional** symbols,
-which may change in a minor release. Pin: `keelgate[otlp]>=0.3.2,<0.4`.
+which may change in a minor release. Pin: `keelgate[otlp]>=0.3.3,<0.4`.
 
 | Package | Symbols | Use in Sanvaya |
 |---|---|---|
@@ -195,7 +198,7 @@ These are listed, not rebuilt. "Handling" is what Sanvaya does in v0.1.
 | K5 | `Loop` takes a `ToolCaller`, but that protocol is not exported | Match its `call` signature structurally; add a test | Export it |
 | K6 | An `LLMError` ends the run as `error`, so a client cannot report a budget stop as its cause | The Passport stores Keelgate's `stop_reason` plus a Sanvaya detail such as `budget_exceeded` | A typed budget error mapped to a stop reason |
 | K7 | Policy audit records are keyed by `call_id`, not run id, and READ tools get no policy decision | Link calls in the tool-caller wrapper; the Passport says "grant only" for READ | Add run id to `CallContext` |
-| K8 | Default `Redactor` patterns miss some key formats, for example Google `AIza` and Hugging Face `hf_` | Add patterns; never put keys in span or log input in the first place | Add patterns |
+| K8 | Default `Redactor` patterns missed some key formats, for example Google `AIza` and Hugging Face `hf_`. **Fixed in Keelgate 0.3.3.** GitHub and Slack tokens, AWS temporary keys and private key blocks are still not covered | Sanvaya adds patterns for those; never put keys in span or log input in the first place | Add patterns |
 | K9 | Durable stores are mostly SQLite and single-host (their G1, G4, G12) | D6, D24 | Postgres backends |
 | K10 | Checkpoints hold unredacted tool output, and the audit log holds unredacted arguments (their G7) | Document it; require file permissions and disk protection | Field-level redaction |
 | K11 | SQLite stores are synchronous and are called from async code | Accept in v0.1 and document it; Sanvaya's own store calls run off the event loop | Async store protocols |
@@ -203,6 +206,8 @@ These are listed, not rebuilt. "Handling" is what Sanvaya does in v0.1.
 | K13 | `StopConditions` has no confidence threshold | Not offered. A verifier can reject a step, which is not the same thing | A confidence stop condition |
 | K14 | I found no path that records a human override as an eval label (search only) | The Passport records the decision; eval labels are planned | A label export from approvals |
 | K15 | Memory cannot be deleted: database triggers block it, and `retire` only hides a record. Working memory is scoped to a run when read, but stays on disk. I found no approval step before a write becomes visible, and no content check in the memory module (backends searched, not read in full) | D14. Sanvaya manages no memory in v0.1 | An erasure design and a hold-then-publish write step |
+| K16 | In 0.3.2, the email and JWT patterns of `Redactor` took time that grows with the square of the length of ordinary text. **Fixed in Keelgate 0.3.3**, with no cap on length, so long secrets are still removed whole | Sanvaya requires 0.3.3 and adds patterns that start with fixed text. An earlier M5 draft capped repeats instead, which left long tokens and keys partly or wholly visible; it was replaced | Done |
+| K17 | In 0.3.2, `SqliteAuditStore` left its connection open if setting up failed, for example on a damaged file. **Fixed in Keelgate 0.3.3.** Other Keelgate stores not checked by Sanvaya | Sanvaya also checks the file with its own connection first | Done |
 
 Keelgate also says of itself: "Do not point a production workload at this." Sanvaya v0.1 will be
 labelled alpha.
@@ -213,7 +218,7 @@ labelled alpha.
 
 Clients use Sanvaya keys, never provider keys. Config names each key, its team, its allowed routes
 and where its value comes from (an environment variable or a secrets file outside the repository).
-Keys are held hashed in memory and compared in constant time. The server binds to `127.0.0.1` by
+Keys are compared by their hashes in constant time. Since M5 their values are also kept in memory, only so that they can be removed from anything written down or sent to a collector. The server binds to `127.0.0.1` by
 default and refuses to listen on another address without at least one client key. While no client
 key is configured, it also refuses requests whose `Host` header is not a loopback name (DNS
 rebinding) and requests whose `Origin` header names a web page from another machine, so a web page
@@ -395,6 +400,14 @@ divided by 3 rather than with Keelgate's `ApproxTokenCounter` (four characters a
 would have added Keelgate as a dependency early and counts fewer tokens for some scripts; streams
 are not cached; budgets for agents wait for agent runs in M6.
 
+**M5 status (2026-11-30).** Built: traces through Keelgate's `instrument()`, Agent Passports for
+gateway requests with a JSON Schema, the hash-chained audit log (approvals included),
+`sanvaya passport list`, `show` and `verify`, and the Compose file. Differences from this plan:
+traces use Sanvaya's own exporter (D27); redaction uses Keelgate's patterns with a few more added (K8, K16). Found while
+testing and fixed: since M2, a request with half of a surrogate pair got a 500; it now gets a
+400. The connection test (D10) watches Python's socket calls, so it would not see a connection
+made by compiled code. The Jaeger check needs Docker, so it runs in CI only.
+
 **Local limits:** this machine has Python 3.11.0 and `uv`, but no Docker, OPA or `make` on the path.
 Collector and Jaeger checks can only run in CI unless you install Docker.
 
@@ -406,7 +419,7 @@ them against package metadata, and I will come back to you if any differs.
 
 | Runtime | KG version | Licence | Why |
 |---|---|---|---|
-| `keelgate[otlp]` | 0.3.2 | Apache-2.0 | Harness, tracing, OTLP export |
+| `keelgate[otlp]` | 0.3.3 | Apache-2.0 | Harness, tracing, OTLP export |
 | `fastapi` | 0.142.2 | MIT | HTTP API |
 | `uvicorn` | 0.54.0 | BSD-3-Clause | Server |
 | `httpx` | 0.28.1 | BSD-3-Clause | Provider adapters |

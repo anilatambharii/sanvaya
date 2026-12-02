@@ -36,11 +36,27 @@ class Settings:
     certificate_sha256: str | None
     ca_contexts: Mapping[str, ssl.SSLContext]  # by provider name
     store_path: Path | None
+    audit_path: Path | None
+    telemetry_headers: Mapping[str, SecretStr]
+    telemetry_ca_context: ssl.SSLContext | None
+    # Every key this server was given. They are kept only to remove them from anything
+    # that is written down or sent to a collector.
+    known_secrets: tuple[SecretStr, ...]
     warnings: tuple[str, ...]
 
 
 def digest_key(key: str) -> bytes:
     return hashlib.sha256(key.encode()).digest()
+
+
+def store_paths(config: Config, base_dir: Path) -> tuple[Path, Path] | None:
+    """Where the database and the audit log are, or None without a store."""
+    if config.store is None:
+        return None
+    database = resolve_path(config.store.sqlite_path, base_dir)
+    if config.store.audit_path is None:
+        return database, database.with_name(f"{database.name}.audit")
+    return database, resolve_path(config.store.audit_path, base_dir)
 
 
 def load_settings(path: Path, env: Mapping[str, str]) -> Settings:
@@ -57,6 +73,7 @@ class _Resolver:
         self._file_secrets: dict[str, SecretStr] = {}
         self._certificate_sha256: str | None = None
         self._ca_contexts: dict[str, ssl.SSLContext] = {}
+        self._client_secrets: list[SecretStr] = []
 
     def resolve(self) -> Settings:
         self._read_secrets_file()
@@ -64,7 +81,8 @@ class _Resolver:
         client_keys = self._client_keys({key.get_secret_value() for key in provider_keys.values()})
         tls_context = self._tls_context()
         self._check_providers()
-        store_path = self._store_path()
+        store_path, audit_path = self._store_paths()
+        telemetry_headers, telemetry_ca_context = self._telemetry()
         if self._problems:
             raise ConfigError(self._problems)
         if not client_keys:
@@ -84,6 +102,14 @@ class _Resolver:
             certificate_sha256=self._certificate_sha256,
             ca_contexts=self._ca_contexts,
             store_path=store_path,
+            audit_path=audit_path,
+            telemetry_headers=telemetry_headers,
+            telemetry_ca_context=telemetry_ca_context,
+            known_secrets=(
+                *provider_keys.values(),
+                *self._client_secrets,
+                *telemetry_headers.values(),
+            ),
             warnings=tuple(self._warnings),
         )
 
@@ -144,6 +170,7 @@ class _Resolver:
             elif value in seen:
                 self._problems.append(f"{label}: is the same as another client key")
             seen.add(value)
+            self._client_secrets.append(secret)
             routes = None if item.routes is None else frozenset(item.routes)
             keys.append(ClientKey(item.name, item.team, digest_key(value), routes))
         return tuple(keys)
@@ -165,18 +192,45 @@ class _Resolver:
         self._certificate_sha256 = hashlib.sha256(cert.read_bytes()).hexdigest()
         return context
 
-    def _store_path(self) -> Path | None:
-        if self._config.store is None:
-            return None
-        path = resolve_path(self._config.store.sqlite_path, self._base_dir)
-        # It can hold cached answers, which are not redacted.
-        if is_inside_repository(path):
-            self._problems.append(f"store.sqlite_path: must be outside any Git repository: {path}")
-        elif path.is_dir():
-            self._problems.append(f"store.sqlite_path: is a directory: {path}")
-        elif path.exists():
-            self._warn_if_shared(path, "store.sqlite_path")
-        return path
+    def _store_paths(self) -> tuple[Path | None, Path | None]:
+        paths = store_paths(self._config, self._base_dir)
+        if paths is None:
+            return None, None
+        database, audit = paths
+        if database == audit:
+            self._problems.append("store.audit_path: must not be the same file as sqlite_path")
+        # They hold cached answers and Passports, which can hold personal data.
+        for label, path in (("store.sqlite_path", database), ("store.audit_path", audit)):
+            if is_inside_repository(path):
+                self._problems.append(f"{label}: must be outside any Git repository: {path}")
+            elif path.is_dir():
+                self._problems.append(f"{label}: is a directory: {path}")
+            elif path.exists():
+                self._warn_if_shared(path, label)
+        return database, audit
+
+    def _telemetry(self) -> tuple[dict[str, SecretStr], ssl.SSLContext | None]:
+        telemetry = self._config.telemetry
+        if telemetry is None:
+            return {}, None
+        headers: dict[str, SecretStr] = {}
+        for name, ref in telemetry.headers.items():
+            secret = resolve_secret(ref, self._env, self._file_secrets)
+            if secret is None:
+                self._problems.append(f"telemetry.headers.{name}: {_MISSING}")
+            else:
+                headers[name] = secret
+        if is_cleartext_remote(telemetry.traces_url):
+            self._warnings.append(
+                "telemetry: sends traces over unencrypted HTTP (allow_insecure_http)"
+            )
+        context = None
+        if telemetry.ca_bundle is not None:
+            try:
+                context = ca_context(resolve_path(telemetry.ca_bundle, self._base_dir))
+            except TlsError as exc:
+                self._problems.append(f"telemetry.ca_bundle: {exc}")
+        return headers, context
 
     def _check_providers(self) -> None:
         for name, provider in self._config.providers.items():

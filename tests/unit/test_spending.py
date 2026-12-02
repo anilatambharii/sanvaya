@@ -796,8 +796,8 @@ def test_a_route_a_key_may_not_use_is_not_served_from_the_cache(
     assert error_of(refused) == (404, "model_not_found")
 
 
-def test_no_key_and_no_prompt_is_written_to_the_database(make: Make) -> None:
-    spending = cached(make, budgets=[budget(100_000)])
+def test_with_hash_only_passports_no_prompt_is_written_to_the_database(make: Make) -> None:
+    spending = cached(make, budgets=[budget(100_000)], passports={"content": "hash_only"})
     spending.answers(answer("an answer"))
     spending.chat(messages=[{"role": "user", "content": "a-very-private-question"}])
     stored = b"".join(file.read_bytes() for file in spending.path.parent.glob("spend.db*"))

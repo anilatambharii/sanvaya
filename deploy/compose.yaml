@@ -1,0 +1,25 @@
+# A trace collector and Jaeger for looking at Sanvaya's traces on your own machine.
+#
+#   docker compose -f deploy/compose.yaml up -d
+#   docker compose -f deploy/compose.yaml down
+#
+# This is for local use and is not a production setup: Jaeger keeps traces in memory, and
+# neither service asks for a password. Every published port names 127.0.0.1, and a test
+# fails if one does not. Do not remove it.
+name: sanvaya-traces
+
+services:
+  otel-collector:
+    image: otel/opentelemetry-collector:0.166.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    ports:
+      - "127.0.0.1:4318:4318" # OTLP over HTTP, where Sanvaya sends traces
+    depends_on:
+      - jaeger
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:16686:16686" # the Jaeger web page

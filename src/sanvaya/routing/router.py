@@ -44,7 +44,7 @@ class Attempt:
     provider: str
     model: str
     number: int  # across the whole request, from 1
-    outcome: str  # "ok", or the error's code
+    outcome: str  # "ok", "cancelled" or the error's code
     status: int | None
     seconds: float
     called: bool  # False if the gateway refused before calling the provider
@@ -87,13 +87,15 @@ class Router:
         limits: Limits,
         call: Callable[[Target], Awaitable[T]],
         abandoned: Callable[[], Awaitable[bool]],
+        *,
+        observe: Callable[[Attempt], None] | None = None,
     ) -> Answer[T]:
         """Return the first answer, or raise the error that ended the search.
 
         ``abandoned`` says that the client has gone, so no further attempt is worth paying
         for.
         """
-        run = _Run(self, route, limits, self.clock() + limits.total_seconds)
+        run = _Run(self, route, limits, self.clock() + limits.total_seconds, observe)
         last: ProviderError | None = None
         for position, target in enumerate(targets):
             for retry in range(limits.retries + 1):
@@ -131,6 +133,7 @@ class _Run:
     route: str
     limits: Limits
     deadline: float
+    observe: Callable[[Attempt], None] | None
     attempts: int = 0
 
     def remaining(self) -> float:
@@ -150,21 +153,26 @@ class _Run:
         except ProviderError as error:
             self._record(target, started, error.code, error.status, not error.nothing_sent)
             raise
+        except asyncio.CancelledError:
+            # The request ended while the provider was working, so the call may be billed.
+            self._record(target, started, "cancelled", None, called=True)
+            raise
         self._record(target, started, "ok", 200, called=True)
         return value
 
     def _record(
-        self, target: Target, started: float, outcome: str, status: int, called: bool
+        self, target: Target, started: float, outcome: str, status: int | None, called: bool
     ) -> None:
-        self.router.record(
-            Attempt(
-                route=self.route,
-                provider=target.provider_name,
-                model=target.model,
-                number=self.attempts,
-                outcome=outcome,
-                status=status,
-                seconds=self.router.clock() - started,
-                called=called,
-            )
+        attempt = Attempt(
+            route=self.route,
+            provider=target.provider_name,
+            model=target.model,
+            number=self.attempts,
+            outcome=outcome,
+            status=status,
+            seconds=self.router.clock() - started,
+            called=called,
         )
+        self.router.record(attempt)
+        if self.observe is not None:
+            self.observe(attempt)
