@@ -77,9 +77,11 @@ agents:
 | `stop.max_iterations` | `10` | Planning steps |
 | `stop.max_tokens`, `max_dollars`, `timeout_seconds` | none | Limits for a run. The timeout counts active time, not time spent waiting for a person |
 | `stop.max_verifier_rejections` | `3` | |
-| `grant.ttl_seconds`, `grant.max_cost` | `3600`, `100` | The authority of one start or resume. `max_cost` is in the cost units your tools declare. It is not money |
+| `grant.ttl_seconds` | `3600` | How long the authority of one start or resume lasts |
+| `grant.max_cost` | `100` | The most that the tools of a whole run may cost, in the cost units your tools declare. It is not money. Each start or resume gets what the earlier ones left |
 | `approval_ttl_seconds` | `86400` | How long a person has to decide. After that the request counts as refused |
-| `verifier_route` | none | A route whose model checks the answer at the end of each step. It is another model call for every step |
+| `verifier_route` | none | A route whose model checks the answer. See `verifier_runs` |
+| `verifier_runs` | `every_step` | `every_step` asks the verifier after each step, which is another model call each time. `final_answer` asks only when the model has proposed an answer. A step with no answer is let through without a call, and the Passport records it as accepted because the verifier was not asked. Needs a `verifier_route` |
 | `context_sources` | none | Functions that return extra context for the model. See [context](#what-the-model-is-given) |
 | `planner_max_tokens` | `1024` | The answer size asked of the model for each step |
 
@@ -173,7 +175,28 @@ approval file, can decide. Signed approvals are planned.
 
 An approval is for one action with exactly these arguments, and can be used once. After it is
 given, resume the run. If the request expires or is rejected, the loop closes the action as
-refused, and the model is told so.
+refused, and the model is told so. Sanvaya writes each such action to the audit chain as
+`agent.action.closed`, with the run, the action, the tool, the approval and the decision. The tool
+gate is not called for it, so its own records and spans show nothing.
+
+## When the outcome of an action is not known
+
+If a tool that changes something fails or times out, nobody can tell whether the change happened.
+The loop then stops the run with `outcome_unknown`. It never retries the action by itself. Find out
+in the system that the tool changes, then say so, at a terminal on the machine:
+
+```bash
+sanvaya reconcile list --team support --config sanvaya.yaml
+sanvaya reconcile settle <run-id> <action-id> --team support --config sanvaya.yaml   # asks you
+```
+
+`settle` shows the tool and its arguments with control characters removed, and asks for your name,
+whether the action happened (`yes` or `no`) and the action id. It needs an interactive terminal. No
+flag, variable or setting answers for you, and there is no way to do it over HTTP. Sanvaya does not
+know who is typing: the operating system user is recorded beside the name you enter. It loads no
+tool code and runs nothing. Keelgate writes the decision to the audit chain as `loop.reconciled`.
+The action is never run again, whichever answer you give. Then resume the run. If the action has to
+be tried afresh, the agent plans a new one with a new id.
 
 ## What the model is given
 
@@ -186,8 +209,10 @@ date does not see later facts.
 
 The model calls of a run go through your route, so the budgets of the key, the team and the route
 count them, and a hard budget stops a run with the detail `budget_exceeded`. Resume it after the
-budget has room. `stop` limits apply to one run. A grant's `max_cost` counts the cost of tool
-calls and starts again at each start or resume.
+budget has room. `stop` limits apply to one run. `grant.max_cost` is the limit on the cost of tool
+calls for the whole run. Each start or resume gets a grant for what the earlier ones left, and the
+Passport shows `max_cost` (this grant), `run_max_cost` and `spent_before`. When nothing is left, a
+tool that costs something is refused. A tool that costs nothing still runs.
 
 ## One trace
 

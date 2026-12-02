@@ -1,4 +1,4 @@
-"""The command line: ``up``, ``check``, ``expose``, ``passport`` and ``approvals``."""
+"""The command line: ``up``, ``check``, ``expose``, ``passport`` and the commands for agent runs."""
 
 import argparse
 import os
@@ -9,6 +9,7 @@ from sanvaya import __version__
 from sanvaya._brand import DEFAULT_CONFIG_FILENAME, PRODUCT_NAME, SLUG
 from sanvaya.cli import approvals as agent_approvals
 from sanvaya.cli import expose, passport
+from sanvaya.cli import reconcile as agent_reconcile
 from sanvaya.cli.output import err, out
 from sanvaya.config import ConfigError, Settings, load_settings
 from sanvaya.exposure import (
@@ -59,6 +60,7 @@ def build_parser() -> argparse.ArgumentParser:
         _add_config_option(actions.add_parser(name, help=help_text, description=help_text))
     _add_passport_commands(commands)
     _add_approval_commands(commands)
+    _add_reconcile_commands(commands)
     return parser
 
 
@@ -76,6 +78,26 @@ def _add_approval_commands(
         )
         if name != "list":
             action.add_argument("approval_id", help="the approval id, from 'approvals list'")
+
+
+def _add_reconcile_commands(
+    commands: "argparse._SubParsersAction[argparse.ArgumentParser]",
+) -> None:
+    help_text = "say whether an action of a run happened, when that is not known"
+    command = commands.add_parser("reconcile", help=help_text, description=help_text)
+    actions = command.add_subparsers(dest="action", required=True)
+    for name, help_text in (
+        ("list", "list the actions that wait to be settled"),
+        ("settle", "say whether one action happened (at a terminal, by a person)"),
+    ):
+        action = actions.add_parser(name, help=help_text, description=help_text)
+        _add_config_option(action)
+        action.add_argument(
+            "--team", help="whose runs, if the server has client keys (default: no team)"
+        )
+        if name == "settle":
+            action.add_argument("run_id", help="the run id")
+            action.add_argument("action_id", help="the action id, from 'reconcile list'")
 
 
 def _add_passport_commands(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
@@ -195,13 +217,9 @@ def _run(args: argparse.Namespace) -> int:
             limit=getattr(args, "limit", 20),
             revision=getattr(args, "revision", None),
         )
-    if args.command == "approvals":
-        return agent_approvals.run(
-            args.action,
-            args.config,
-            team=args.team,
-            approval_id=getattr(args, "approval_id", ""),
-        )
+    handled = _agent_command(args)
+    if handled is not None:
+        return handled
     settings = load_settings(args.config, os.environ)
     for warning in settings.warnings:
         err(f"warning: {warning}")
@@ -212,6 +230,26 @@ def _run(args: argparse.Namespace) -> int:
         action = expose.approve if args.action == "approve" else expose.status
         return action(settings, approvals)
     return _up(settings, approvals)
+
+
+def _agent_command(args: argparse.Namespace) -> int | None:
+    """Run a command that works on the files of agent runs, or return None if it is not one."""
+    if args.command == "reconcile":
+        return agent_reconcile.run(
+            args.action,
+            args.config,
+            team=args.team,
+            run_id=getattr(args, "run_id", ""),
+            action_id=getattr(args, "action_id", ""),
+        )
+    if args.command == "approvals":
+        return agent_approvals.run(
+            args.action,
+            args.config,
+            team=args.team,
+            approval_id=getattr(args, "approval_id", ""),
+        )
+    return None
 
 
 def main(argv: Sequence[str] | None = None) -> int:
