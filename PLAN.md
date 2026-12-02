@@ -376,7 +376,7 @@ keys, the docs will say live providers are unverified.
 
 **M2 status (2026-11-30).** Built: the provider interface, all four adapter types, chat (both
 modes) and embeddings (an unsupported-operation error for Anthropic, per D4). The M2 acceptance
-tests pass with **simulated** providers. No live provider has been tested. What the build settled:
+tests pass with **simulated** providers. Anthropic was later tried live (see the L1 note). What the build settled:
 
 - Tool use needs model data that Chat Completions has no standard field for: Claude's thinking
   blocks ([thinking](https://platform.claude.com/docs/en/build-with-claude/thinking)) and Gemini's
@@ -509,5 +509,10 @@ All six must be done before v0.1 is announced. None is done yet.
 | L4 | Easy installation | The package name is confirmed available, and the release is published to PyPI by trusted publishing | PyPI setup, and a go-ahead at release time |
 | L5 | Security basics | `docs/THREAT_MODEL.md` is complete; a review by someone other than the author is done and serious findings are fixed; `SECURITY.md` gives a private way to report vulnerabilities that has been checked | A reviewer, and turning on private vulnerability reporting |
 | L6 | Honest labelling | The README and release notes say alpha and list what is untested, unsupported or planned | |
+
+**L1 note (2026-12-02).** Anthropic passed 14 live checks with Claude Haiku 5.5 and Sonnet 5.5, with
+the script `tests/live/anthropic_live.py`. They are recorded in [docs/LIVE_TESTS.md](docs/LIVE_TESTS.md),
+with what was not tried. **L1 is still open:** OpenAI, OpenAI-compatible servers and Gemini are
+untested, and so are rate limits, retries and fallback, and a failing stream against a live service.
 
 The threat model starts in M1 and is updated in every milestone that adds an attack surface.

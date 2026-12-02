@@ -8,7 +8,7 @@ server:
 
 providers:
   # A model server on this machine, such as Ollama, LM Studio or vLLM. Use a model that can
-  # call tools. Nothing in this repository has been tried against a real model.
+  # call tools. Only Claude models have been tried live. See docs/LIVE_TESTS.md.
   local:
     type: openai_compatible
     base_url: http://127.0.0.1:11434/v1
