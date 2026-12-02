@@ -23,7 +23,7 @@ tool gate, policy, approvals, grants and replay.
 | Redaction | `redaction.py` | Removes keys and personal data from records and traces |
 | Telemetry | `telemetry/` | OpenTelemetry traces, sent only to a collector you configure |
 | Harness | `harness/` | Agent runs: loads your tools and policy, runs Keelgate's loop, records what happened |
-| Command line | `cli/` | `check`, `up`, `expose`, `approvals`, `passport` |
+| Command line | `cli/` | `check`, `up`, `expose`, `approvals`, `reconcile`, `passport` |
 
 ## A request
 

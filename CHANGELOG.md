@@ -18,6 +18,9 @@ Built so far, each in its own pull request. Nothing has been tried against a liv
   redaction of keys and personal data in records and traces.
 - **M6:** agent runs through Keelgate's loop and tool gate, approval by a person at a terminal, and
   a Passport for each start or resume that can be replayed.
+- **After M6:** a run's tool cost limit covers the whole run, rejections and expiries reach the
+  audit chain, `sanvaya reconcile` lets a person settle an action of unknown outcome at a
+  terminal, and `verifier_runs` limits a model verifier to a proposed answer.
 - **M7:** the security policy, architecture notes and release workflow.
 
 See [PLAN.md](PLAN.md) for what is planned and not built, and the launch checklist that must be met
