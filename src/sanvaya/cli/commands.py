@@ -1,4 +1,4 @@
-"""The command line: ``up``, ``check``, ``expose`` and ``passport``."""
+"""The command line: ``up``, ``check``, ``expose``, ``passport`` and ``approvals``."""
 
 import argparse
 import os
@@ -7,6 +7,7 @@ from pathlib import Path
 
 from sanvaya import __version__
 from sanvaya._brand import DEFAULT_CONFIG_FILENAME, PRODUCT_NAME, SLUG
+from sanvaya.cli import approvals as agent_approvals
 from sanvaya.cli import expose, passport
 from sanvaya.cli.output import err, out
 from sanvaya.config import ConfigError, Settings, load_settings
@@ -17,6 +18,7 @@ from sanvaya.exposure import (
     record_in_chain,
 )
 from sanvaya.gateway import base_url, build_server
+from sanvaya.harness import LoadError, load_agent
 from sanvaya.store import StoreError
 
 _EXPOSE_ACTIONS = (
@@ -31,6 +33,13 @@ _PASSPORT_ACTIONS = (
     ("list", "list the most recent Agent Passports"),
     ("show", "print one Agent Passport"),
     ("verify", "check one Agent Passport against the audit chain"),
+    ("replay", "replay a finished agent run from its checkpoints"),
+)
+_APPROVAL_ACTIONS = (
+    ("list", "list what is waiting for a person to decide"),
+    ("show", "show one request and what the agent asked for"),
+    ("approve", "approve a request (asks you in a terminal)"),
+    ("reject", "reject a request (asks you in a terminal)"),
 )
 
 
@@ -49,7 +58,24 @@ def build_parser() -> argparse.ArgumentParser:
     for name, help_text in _EXPOSE_ACTIONS:
         _add_config_option(actions.add_parser(name, help=help_text, description=help_text))
     _add_passport_commands(commands)
+    _add_approval_commands(commands)
     return parser
+
+
+def _add_approval_commands(
+    commands: "argparse._SubParsersAction[argparse.ArgumentParser]",
+) -> None:
+    help_text = "decide what agent runs are waiting for"
+    command = commands.add_parser("approvals", help=help_text, description=help_text)
+    actions = command.add_subparsers(dest="action", required=True)
+    for name, help_text in _APPROVAL_ACTIONS:
+        action = actions.add_parser(name, help=help_text, description=help_text)
+        _add_config_option(action)
+        action.add_argument(
+            "--team", help="whose runs, if the server has client keys (default: no team)"
+        )
+        if name != "list":
+            action.add_argument("approval_id", help="the approval id, from 'approvals list'")
 
 
 def _add_passport_commands(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
@@ -68,6 +94,12 @@ def _add_passport_commands(commands: "argparse._SubParsersAction[argparse.Argume
             )
         else:
             action.add_argument("run_id", help="the run id, from 'passport list'")
+        if name in ("show", "verify"):
+            action.add_argument(
+                "--revision",
+                type=_positive,
+                help="which revision of a resumed run (default: the newest)",
+            )
 
 
 def _positive(text: str) -> int:
@@ -96,6 +128,13 @@ def _report(settings: Settings, approvals: ApprovalStore) -> None:
         targets = " then ".join(f"{t.provider}/{t.model}" for t in route.targets)
         cache = "" if route.cache is None else f", cache: {route.cache.ttl_seconds}s"
         out(f"route:       {route.model} -> {targets} (retries: {route.retries}{cache})")
+    for agent in config.agents:
+        # Loading the agent runs the code that its settings name.
+        parts = load_agent(agent, settings.base_dir)
+        tools = ", ".join(f"{t.name} ({t.side_effect})" for t in parts.tools_allowed())
+        out(f"agent:       {agent.name} -> route {agent.route}, tools: {tools}")
+        policy = parts.policy_used()[0]
+        out(f"             policy {policy.engine} {policy.version[:19]}, paper and simulation only")
     if settings.store_path is not None:
         out(f"store:       sqlite {settings.store_path} (not opened by this check)")
         out(f"audit log:   {settings.audit_path}")
@@ -132,6 +171,9 @@ def _up(settings: Settings, approvals: ApprovalStore) -> int:
     except StoreError as exc:
         err(f"error: store: {exc}")
         return 1
+    except LoadError as exc:
+        err(f"error: agents: {exc}")
+        return 1
     err(f"{PRODUCT_NAME} {__version__} (alpha) listening on {base_url(settings)}")
     server.run()
     if server.stop_reason is not None:
@@ -151,6 +193,14 @@ def _run(args: argparse.Namespace) -> int:
             args.config,
             run_id=getattr(args, "run_id", ""),
             limit=getattr(args, "limit", 20),
+            revision=getattr(args, "revision", None),
+        )
+    if args.command == "approvals":
+        return agent_approvals.run(
+            args.action,
+            args.config,
+            team=args.team,
+            approval_id=getattr(args, "approval_id", ""),
         )
     settings = load_settings(args.config, os.environ)
     for warning in settings.warnings:
@@ -173,4 +223,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             err(f"error: {problem}")
     except ExposureError as exc:
         err(f"error: {exc}")
+    except LoadError as exc:
+        err(f"error: agents: {exc}")
     return 1

@@ -33,6 +33,13 @@ A self-hosted, open source control layer for AI models, by Ambharii Labs. Built 
 - **OpenTelemetry traces,** sent only to a collector you configure, without prompts or answers.
   A [Compose file](deploy/compose.yaml) runs a collector and Jaeger on your machine. See
   [telemetry](docs/CONFIG.md#telemetry).
+- **Agent runs, in paper or simulation mode only.** A caller names a configured agent and a
+  goal. Keelgate's loop plans in steps, and every tool call goes through its tool gate: a grant, a
+  policy, and a person's approval, typed in a terminal, where the policy asks for one. A run can be
+  resumed, is one trace, and has an Agent Passport for each start or resume, which can be
+  replayed. **A tool is Python code, and Sanvaya cannot see what it changes.** Nothing has been
+  tried against a live model. See [Agent runs](docs/AGENTS.md) and
+  [the example](examples/agents/refunds/README.md).
 - Client keys protect everything under `/v1`.
 - **HTTPS:** the server can serve HTTPS itself (TLS 1.2 or later) or run behind a TLS proxy.
   Plain HTTP is allowed on loopback only, or between a proxy and the server in proxy mode.
@@ -45,13 +52,9 @@ A self-hosted, open source control layer for AI models, by Ambharii Labs. Built 
 
 Everything in this list is **planned and not built**.
 
-For v0.1:
-
-- Agent runs through Keelgate, **in paper or simulation mode only**, with their Agent Passports
-  and replay
-
 Later:
 
+- Budgets for an agent as such, runs in the background and approval over a signed channel
 - Self-healing actions
 - Online evals and a judge library
 - Compliance packs

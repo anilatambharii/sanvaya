@@ -1,0 +1,43 @@
+# The refunds example agent. See README.md in this folder and docs/AGENTS.md.
+# This file holds no secrets. Paths are relative to this file.
+version: 0
+
+server:
+  host: 127.0.0.1
+  port: 8080
+
+providers:
+  # A model server on this machine, such as Ollama, LM Studio or vLLM. Use a model that can
+  # call tools. Nothing in this repository has been tried against a real model.
+  local:
+    type: openai_compatible
+    base_url: http://127.0.0.1:11434/v1
+    allow_insecure_http: true
+
+routes:
+  - model: assistant
+    targets:
+      - provider: local
+        model: replace-with-a-model-name
+
+# Agent runs need a store: each run has an Agent Passport, and runs continue from files kept
+# next to the database. All of it must be outside any Git repository.
+store:
+  sqlite_path: ~/.sanvaya/refunds.db
+
+agents:
+  - name: refunds
+    route: assistant
+    tools: ./tools.py:build_tools
+    # What this agent may be granted. A tool that needs anything else is a start-up error.
+    capabilities: [orders:read, refunds:paper_issue]
+    policy:
+      pack: ./policy
+      query: data.sanvaya_example.refunds.decision
+      limits:
+        auto_refund_limit: 50   # up to this, a refund goes ahead
+        max_refund: 500         # above this, it is refused; between, a person decides
+    stop:
+      max_iterations: 6
+      max_tokens: 20000
+    approval_ttl_seconds: 3600

@@ -4,6 +4,10 @@ from typing import Annotated, Any, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+# What the audit log, approvals and runs call the callers of a server that has no client keys.
+# It is reserved: no team may have this name.
+NO_TEAM = "no-team"
+
 Name = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")]
 ModelName = Annotated[str, Field(min_length=1, max_length=256, pattern=r"^\S+$")]
 FilePath = Annotated[str, Field(min_length=1)]

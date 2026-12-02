@@ -106,6 +106,10 @@
     "ApprovalDecision": {
       "additionalProperties": false,
       "properties": {
+        "approval_id": {
+          "title": "Approval Id",
+          "type": "string"
+        },
         "approver": {
           "title": "Approver",
           "type": "string"
@@ -121,9 +125,15 @@
         "tier": {
           "title": "Tier",
           "type": "string"
+        },
+        "tool": {
+          "title": "Tool",
+          "type": "string"
         }
       },
       "required": [
+        "approval_id",
+        "tool",
         "approver",
         "decided_at",
         "tier",
@@ -417,7 +427,8 @@
           "enum": [
             "incomplete",
             "completed",
-            "failed"
+            "failed",
+            "paused"
           ],
           "title": "Status",
           "type": "string"
@@ -598,9 +609,14 @@
         "provider": {
           "title": "Provider",
           "type": "string"
+        },
+        "role": {
+          "title": "Role",
+          "type": "string"
         }
       },
       "required": [
+        "role",
         "attempt",
         "provider",
         "model",
@@ -730,13 +746,18 @@
             }
           ],
           "title": "Sha256"
+        },
+        "truncated": {
+          "title": "Truncated",
+          "type": "boolean"
         }
       },
       "required": [
         "name",
         "sha256",
         "recording",
-        "content"
+        "content",
+        "truncated"
       ],
       "title": "Recorded",
       "type": "object"

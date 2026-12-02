@@ -11,12 +11,13 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Protocol, TypeVar
 
 from sanvaya._brand import SLUG
-from sanvaya.audit import NO_TEAM_TENANT, AuditChain
+from sanvaya.audit import AuditChain
 from sanvaya.background import Writes
 from sanvaya.budgets import EMBEDDINGS, Charge
+from sanvaya.config.base import NO_TEAM
 from sanvaya.config.models import Config, RouteConfig
 from sanvaya.config.observability import PassportContent
 from sanvaya.config.spending import BudgetConfig
@@ -56,6 +57,17 @@ MAX_FINISH_REASONS = 16
 MAX_FINISH_REASON_LENGTH = 64
 
 Exposure = Callable[[], ExposureApproval | NotApplicable]
+
+
+class Sealable(Protocol):
+    """A record that is being written: whose it is, and how it is stored."""
+
+    caller: Caller
+
+    def row(self, passport: Passport) -> PassportRow: ...
+
+
+Started = TypeVar("Started", bound=Sealable)
 
 
 def _no_exposure() -> NotApplicable:
@@ -101,7 +113,7 @@ class Passports:
         self.chain = chain
         self.scrubber = scrubber
         self._providers = config.providers
-        self._content = (
+        self.content = (
             PassportContent.REDACTED if config.passports is None else config.passports.content
         )
         self._exposure = exposure
@@ -110,8 +122,16 @@ class Passports:
 
     async def open(self, opening: Opening) -> "Draft":
         """Write the starting record, or raise so that the request is refused."""
+        return await self.begin(lambda exposure: self._start(opening, exposure))
+
+    async def begin(self, start: Callable[[ExposureApproval | NotApplicable], Started]) -> Started:
+        """Run ``start``, which writes a starting record, off the event loop.
+
+        If it fails, the work it was for is refused. Cancelling this does not stop it: the
+        record may still be written, and then it stays incomplete, which is true.
+        """
         exposure = self._exposure()
-        work = self._writes.start(asyncio.to_thread(self._start, opening, exposure))
+        work = self._writes.start(asyncio.to_thread(start, exposure))
         try:
             return await asyncio.shield(work)
         except asyncio.CancelledError:
@@ -136,7 +156,7 @@ class Passports:
             caller=opening.caller,
             run_id=opening.run_id,
             allowed=self._allowed(opening, exposure),
-            request=content.record("request", opening.request, self._content, self.scrubber),
+            request=content.record("request", opening.request, self.content, self.scrubber),
             messages_sha256=str(content.digest(opening.request.get(key))),
             trace_id=opening.trace_id or NA,
         )
@@ -181,15 +201,15 @@ class Passports:
             guardrails=[],
         )
 
-    async def finish(self, draft: "Draft", passport: Passport) -> None:
+    async def finish(self, draft: Sealable, passport: Passport) -> None:
         """Seal and save a finished record, even if the request is cancelled meanwhile."""
         await asyncio.shield(self._writes.start(asyncio.to_thread(self._seal, draft, passport)))
 
-    def _seal(self, draft: "Draft", passport: Passport) -> None:
+    def _seal(self, draft: Sealable, passport: Passport) -> None:
         header = passport.header
         try:
             entry = self.chain.append(
-                draft.caller.team or NO_TEAM_TENANT,
+                draft.caller.team or NO_TEAM,
                 SEALED_EVENT,
                 SLUG,
                 {
@@ -257,8 +277,8 @@ class Draft:
                 key_name=self.caller.key or NA,
                 agent=NA,
                 parent_run_id=NA,
-                started_at=_iso(self.started),
-                ended_at=NA if ended is None else _iso(ended),
+                started_at=iso(self.started),
+                ended_at=NA if ended is None else iso(ended),
                 status=status,
                 revision=1,
                 audit=NA,
@@ -271,6 +291,7 @@ class Draft:
                 transformations=[],
                 model_calls=[
                     ModelCall(
+                        role="request",
                         attempt=a.number,
                         provider=a.provider,
                         model=a.model,
@@ -325,6 +346,7 @@ class Draft:
                     sha256=ending.answer_sha256,
                     recording="hash_only",
                     content=content.NOT_RECORDED,
+                    truncated=False,
                 )
             )
         return Replay(
@@ -363,5 +385,5 @@ class Draft:
         )
 
 
-def _iso(at: float) -> str:
+def iso(at: float) -> str:
     return datetime.fromtimestamp(at, UTC).isoformat()

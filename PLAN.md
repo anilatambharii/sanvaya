@@ -47,6 +47,13 @@ All recommendations below are approved.
 | D25 | When are Passports written? | **Chosen in M5, for review:** whenever a `store` is set, for every request that passes the key, body and route checks. Without a store there are none. There is no switch to turn them off while keeping a store. |
 | D26 | What does a request's Passport copy? | **Chosen in M5, for review:** the request, redacted (D3), up to 256 KiB. Of the answer only a hash, since D3 speaks of inputs and tool outputs. |
 | D27 | How are traces sent? | **Chosen in M5, for review:** only to `telemetry.traces_url`, through Sanvaya's own small exporter on `httpx`, because OpenTelemetry's reads headers, certificates and plug-ins from the environment, and proxies and netrc through `requests`. A batch is sent once. |
+| D28 | Who decides an approval for an agent action? | **Chosen in M6, for review:** a person at a terminal on the machine, with `sanvaya approvals approve` or `reject`. There is no HTTP route, because the caller of the run API is who the agent acts for. The name is typed and not verified, and the operating system user is recorded beside it. Keelgate's own command lets anyone name themselves as the approver, and Sanvaya does not use it. Signed approvals are planned. |
+| D29 | Which keys may run which agents? | **Chosen in M6, for review:** `client_keys[].agents` lists them, and **none are allowed unless listed**. This is the reverse of `routes`, because an agent's tools can change things. A server with no client keys lets any local program run any agent, as it does for routes. Its runs belong to a team named `no-team`. |
+| D30 | Where does an agent run keep its state? | **Chosen in M6, for review:** in Keelgate's own SQLite stores in a folder next to the database (`store.agents_path`): checkpoints, approvals, tool results and tool costs. The audit log is the one that Passports use. One server process, as in D6. These files hold goals, arguments and results unredacted (K10). |
+| D31 | What does an agent run's Passport cover? | **Chosen in M6, for review:** one revision for each start or resume, each about that start or resume. A new status `paused` is for a run that stopped and can go on. The schema gained `knew.model_calls[].role`, `replay.approvals[].approval_id` and `tool`, and `replay.outputs[].truncated`, which flags the 16,000-character cut of K4. Version 0 is not yet published. |
+| D32 | How do an agent's model calls count against budgets? | **Chosen in M6, for review, and a change from the M4 status note:** through the same route, so the budgets of the key, the team and the route count them. **Budgets for an agent as such are not built** and are planned. A run has its own stop limits. |
+| D33 | Does a run end when its caller goes away? | **Chosen in M6, for review:** no. The call waits, but the run is shielded and goes on to its next stop, because stopping halfway through a tool call would leave an outcome that nobody knows. The caller can ask for it later. Two calls cannot work on one run at once. |
+| D34 | May a goal hold a key? | **Chosen in M6, for review:** no. It is refused, because a run's files keep the goal as it is. |
 
 ## 2. Architecture
 
@@ -130,7 +137,7 @@ This follows Keelgate: `src/` layout, hatchling, `uv`, `mypy --strict`, `ruff`, 
 | `passport/` | Models, builder, redaction, schema export |
 | `harness/` | Agent definitions, `LLMClient` bridge, recording wrappers, run service |
 | `store/` | `Store` protocol, SQLite backend, SQL migrations and runner. A Postgres backend is planned |
-| `cli/` | `sanvaya up`, `check`, `passport` (`argparse`, as Keelgate does) |
+| `cli/` | `sanvaya up`, `check`, `expose`, `passport` and `approvals` (`argparse`, as Keelgate does) |
 
 At the repository root: `schemas/agent_passport.v0.json` and `schemas/sanvaya_config.v0.json`
 (generated from the models and checked for drift by a test), `examples/`, `tests/`, `docs/`
@@ -182,8 +189,8 @@ All are scoped to the caller's team, which maps to Keelgate's `tenant_id`. v0.1 
 background runs and run-event streaming are planned.
 
 The shipped `finance_basic` pack denies any `PROPOSE` or `WRITE` capability it does not know.
-`READ` tools need only a grant. The example agent will use paper-mode tools with either
-`finance_basic` or a small example pack of its own.
+`READ` tools need only a grant. The example agent (`examples/agents/refunds`) uses paper-mode tools
+and a small pack of its own.
 
 ## 6. Keelgate gaps
 
@@ -208,6 +215,10 @@ These are listed, not rebuilt. "Handling" is what Sanvaya does in v0.1.
 | K15 | Memory cannot be deleted: database triggers block it, and `retire` only hides a record. Working memory is scoped to a run when read, but stays on disk. I found no approval step before a write becomes visible, and no content check in the memory module (backends searched, not read in full) | D14. Sanvaya manages no memory in v0.1 | An erasure design and a hold-then-publish write step |
 | K16 | In 0.3.2, the email and JWT patterns of `Redactor` took time that grows with the square of the length of ordinary text. **Fixed in Keelgate 0.3.3**, with no cap on length, so long secrets are still removed whole | Sanvaya requires 0.3.3 and adds patterns that start with fixed text. An earlier M5 draft capped repeats instead, which left long tokens and keys partly or wholly visible; it was replaced | Done |
 | K17 | In 0.3.2, `SqliteAuditStore` left its connection open if setting up failed, for example on a damaged file. **Fixed in Keelgate 0.3.3.** Other Keelgate stores not checked by Sanvaya | Sanvaya also checks the file with its own connection first | Done |
+| K18 | When a person rejects a request, or it expires, the loop closes the action itself on a resume, with no call to the tool gate, so the gate's records and spans show nothing of it | Sanvaya notes the approvals that a run was waiting for when it resumes, and the Passport lists them | A record of the decision from the loop |
+| K19 | A grant's tool cost is counted for that grant only, and each start or resume gets a new grant | Documented: tool cost starts again at each start or resume | A cost that follows the run |
+| K20 | `Loop.reconcile` settles an action whose outcome is unknown, but Sanvaya has no command that calls it, so such a run waits for a person with no tool to use | Documented. A command is planned | None |
+| K21 | A model verifier runs for every step and not only at the end, so it adds a model call to each | Documented in the settings | A choice of when it runs |
 
 Keelgate also says of itself: "Do not point a production workload at this." Sanvaya v0.1 will be
 labelled alpha.
@@ -398,7 +409,7 @@ if the check and the hold are separated), expiry, settling and team isolation. *
 built** and was moved out of v0.1 (D24). Differences from this plan: input is estimated as bytes
 divided by 3 rather than with Keelgate's `ApproxTokenCounter` (four characters a token), which
 would have added Keelgate as a dependency early and counts fewer tokens for some scripts; streams
-are not cached; budgets for agents wait for agent runs in M6.
+are not cached; budgets for agents wait for agent runs in M6 (**changed in M6: see D32**).
 
 **M5 status (2026-11-30).** Built: traces through Keelgate's `instrument()`, Agent Passports for
 gateway requests with a JSON Schema, the hash-chained audit log (approvals included),
@@ -407,6 +418,18 @@ traces use Sanvaya's own exporter (D27); redaction uses Keelgate's patterns with
 testing and fixed: since M2, a request with half of a surrogate pair got a 500; it now gets a
 400. The connection test (D10) watches Python's socket calls, so it would not see a connection
 made by compiled code. The Jaeger check needs Docker, so it runs in CI only.
+
+**M6 status (2026-12-01).** Built: agent runs through Keelgate's loop and tool gate, with
+`POST /v1/agent-runs`, `GET /v1/agent-runs/{id}`, `POST .../resume` and `GET .../passport`;
+approval by a person at a terminal (D28); settings for agents; a Passport revision for each start
+or resume with the fields that were reserved (D31); one trace across a resume; `sanvaya passport
+replay`; and the example agent. The acceptance test runs it over real sockets: a run with an
+approval and a resume is one trace at a collector and gives two sealed revisions, and its replay
+matches. CI also looks for that trace in Jaeger. **No live model has been tried.** Differences
+from this plan: budgets for an agent as such are not built (D32), and a model verifier is a route
+and not a model name. Found while testing and fixed: a rejected approval never reached a Passport,
+because the loop settles it without the tool gate (K18). Not built: runs in the background,
+streamed run events, and a command to settle an unknown outcome (K20).
 
 **Local limits:** this machine has Python 3.11.0 and `uv`, but no Docker, OPA or `make` on the path.
 Collector and Jaeger checks can only run in CI unless you install Docker.

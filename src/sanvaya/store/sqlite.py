@@ -35,6 +35,7 @@ _PASSPORTS = (
     "SELECT run_id, revision, started_at, team, route, status, stop_reason, body FROM passports "
 )
 _PASSPORT_BY_RUN = _PASSPORTS + "WHERE run_id = ? ORDER BY revision DESC LIMIT 1"
+_PASSPORT_REVISION = _PASSPORTS + "WHERE run_id = ? AND revision = ?"
 _PASSPORTS_NEWEST = _PASSPORTS + "ORDER BY started_at DESC, run_id LIMIT ?"
 _IN_PERIOD = {Period.DAY: " AND day = ?", Period.MONTH: " AND month = ?", Period.TOTAL: ""}
 
@@ -191,9 +192,12 @@ class SqliteStore:
             if changed.rowcount != 1:
                 raise StoreError("there is no unfinished Passport to complete")
 
-    def passport_get(self, run_id: str) -> PassportRow | None:
+    def passport_get(self, run_id: str, revision: int | None = None) -> PassportRow | None:
         with self._connection() as db:
-            row = db.execute(_PASSPORT_BY_RUN, (run_id,)).fetchone()
+            if revision is None:
+                row = db.execute(_PASSPORT_BY_RUN, (run_id,)).fetchone()
+            else:
+                row = db.execute(_PASSPORT_REVISION, (run_id, revision)).fetchone()
         return None if row is None else PassportRow(*row)
 
     def passport_list(self, limit: int) -> list[PassportRow]:

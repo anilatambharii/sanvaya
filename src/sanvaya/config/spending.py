@@ -18,6 +18,9 @@ class StoreConfig(StrictModel):
     sqlite_path: FilePath
     # The hash-chained audit log, a second file. Unset means '<sqlite_path>.audit'.
     audit_path: FilePath | None = None
+    # A folder for what agent runs need to continue: checkpoints, approvals and the like.
+    # Unset means '<sqlite_path>.agents'.
+    agents_path: FilePath | None = None
     # A hold on a budget ends by itself after this long, so that a crash cannot keep it.
     reservation_ttl_seconds: Annotated[int, Field(ge=60, le=24 * 60 * 60)] = 60 * 60
 

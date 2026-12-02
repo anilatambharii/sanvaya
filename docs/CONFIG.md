@@ -4,8 +4,8 @@ Sanvaya reads one file, `sanvaya.yaml`. Start from [the example](../examples/san
 file describes shape and types in [a JSON Schema](../schemas/sanvaya_config.v0.json). Rules that
 involve several fields are checked only by `sanvaya check`.
 
-This page covers what is built. Agent runs are **planned** and have no settings yet. Unknown
-settings are refused.
+This page covers what is built. [Agent runs](AGENTS.md) have their own settings, under `agents`.
+Unknown settings are refused.
 
 ```bash
 sanvaya check --config sanvaya.yaml
@@ -152,6 +152,7 @@ Keys that your applications send as `Authorization: Bearer <key>`. They are not 
 | `team` | Team the key belongs to |
 | `secret` | Secret reference. At least 32 characters. Use a random value, for example from `openssl rand -hex 32` |
 | `routes` | Optional list of routes the key may use. Leave it out to allow all |
+| `agents` | Optional list of [agents](AGENTS.md) the key may run. **Leave it out to allow none.** This is the reverse of `routes`, because an agent's tools can change things |
 
 With no client keys, Sanvaya listens on loopback only and does not ask for a key. It then refuses
 requests that name a non-loopback host, and requests from web pages on other machines. Other users
@@ -286,6 +287,7 @@ store:
 |---|---|---|
 | `sqlite_path` | required | The database file. It must be outside any Git repository |
 | `audit_path` | `<sqlite_path>.audit` | The [audit log](PASSPORT.md#checking-a-passport), a separate file, also outside any Git repository |
+| `agents_path` | `<sqlite_path>.agents` | A folder for what [agent runs](AGENTS.md#what-is-kept-and-where) continue from: checkpoints, approvals and tool results. **Unredacted.** Outside any Git repository. Only used when `agents` are set |
 | `reservation_ttl_seconds` | `3600` | How long a [hold](#how-a-budget-is-checked) lasts if it is never ended, from 60 to 86400 |
 
 `up` creates the file and its tables, and updates the tables of an older version. It refuses a
@@ -448,6 +450,17 @@ With a `store`, every accepted request gets an [Agent Passport](PASSPORT.md).
 | Setting | Default | Meaning |
 |---|---|---|
 | `content` | `redacted` | `redacted` keeps a redacted copy of each request. `hash_only` keeps no part of it. Answers are never copied |
+
+## `agents`
+
+Agents that callers can ask for with `POST /v1/agent-runs`. They need a `store`, because every run
+has a Passport. An agent names a route, a function that builds its tools, the capabilities it may
+be granted, a policy, stop limits and how long a person has to approve. See [Agent runs](AGENTS.md)
+for every setting, the API and the approval commands.
+
+`check` and `up` load each agent's tools, policy and context sources. A tool that needs a
+capability the agent does not list, a policy that does not compile, and a function that does not
+return what it should are errors at start-up.
 
 ## `telemetry`
 

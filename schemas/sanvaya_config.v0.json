@@ -1,5 +1,109 @@
 {
   "$defs": {
+    "AgentConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "approval_ttl_seconds": {
+          "default": 86400,
+          "maximum": 604800,
+          "minimum": 60,
+          "title": "Approval Ttl Seconds",
+          "type": "integer"
+        },
+        "capabilities": {
+          "items": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}:[a-z][a-z0-9_]{0,63}$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Capabilities",
+          "type": "array"
+        },
+        "context_sources": {
+          "default": [],
+          "items": {
+            "maxLength": 1024,
+            "pattern": "^.+:[A-Za-z_][A-Za-z0-9_]*$",
+            "type": "string"
+          },
+          "title": "Context Sources",
+          "type": "array"
+        },
+        "grant": {
+          "$ref": "#/$defs/GrantConfig",
+          "default": {
+            "max_cost": 100.0,
+            "ttl_seconds": 3600
+          }
+        },
+        "name": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "planner_max_tokens": {
+          "default": 1024,
+          "maximum": 100000,
+          "minimum": 1,
+          "title": "Planner Max Tokens",
+          "type": "integer"
+        },
+        "policy": {
+          "$ref": "#/$defs/PolicyConfig",
+          "default": {
+            "limits": {},
+            "pack": null,
+            "query": "data.keelgate.finance_basic.decision"
+          }
+        },
+        "route": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "^\\S+$",
+          "title": "Route",
+          "type": "string"
+        },
+        "stop": {
+          "$ref": "#/$defs/StopConfig",
+          "default": {
+            "max_dollars": null,
+            "max_iterations": 10,
+            "max_tokens": null,
+            "max_verifier_rejections": 3,
+            "timeout_seconds": null
+          }
+        },
+        "tools": {
+          "maxLength": 1024,
+          "pattern": "^.+:[A-Za-z_][A-Za-z0-9_]*$",
+          "title": "Tools",
+          "type": "string"
+        },
+        "verifier_route": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Verifier Route"
+        }
+      },
+      "required": [
+        "name",
+        "route",
+        "tools",
+        "capabilities"
+      ],
+      "title": "AgentConfig",
+      "type": "object"
+    },
     "BudgetConfig": {
       "additionalProperties": false,
       "description": "A spending limit for one client key, one team or one route.",
@@ -109,6 +213,15 @@
       "additionalProperties": false,
       "description": "A key that applications use to call this server. It is never a provider key.",
       "properties": {
+        "agents": {
+          "default": [],
+          "items": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "type": "string"
+          },
+          "title": "Agents",
+          "type": "array"
+        },
         "name": {
           "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
           "title": "Name",
@@ -150,6 +263,27 @@
       "title": "ClientKeyConfig",
       "type": "object"
     },
+    "GrantConfig": {
+      "additionalProperties": false,
+      "description": "The authority given to one start or resume of a run.",
+      "properties": {
+        "max_cost": {
+          "default": 100.0,
+          "minimum": 0,
+          "title": "Max Cost",
+          "type": "number"
+        },
+        "ttl_seconds": {
+          "default": 3600,
+          "maximum": 86400,
+          "minimum": 60,
+          "title": "Ttl Seconds",
+          "type": "integer"
+        }
+      },
+      "title": "GrantConfig",
+      "type": "object"
+    },
     "PassportConfig": {
       "additionalProperties": false,
       "description": "What an Agent Passport keeps of a request. Passports are written when there is a store.",
@@ -178,6 +312,39 @@
       ],
       "title": "Period",
       "type": "string"
+    },
+    "PolicyConfig": {
+      "additionalProperties": false,
+      "description": "The rules that decide whether a tool call may run, wait for a person, or is refused.",
+      "properties": {
+        "limits": {
+          "additionalProperties": true,
+          "title": "Limits",
+          "type": "object"
+        },
+        "pack": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pack"
+        },
+        "query": {
+          "default": "data.keelgate.finance_basic.decision",
+          "maxLength": 256,
+          "pattern": "^data(\\.[A-Za-z_][A-Za-z0-9_]*)+$",
+          "title": "Query",
+          "type": "string"
+        }
+      },
+      "title": "PolicyConfig",
+      "type": "object"
     },
     "PriceConfig": {
       "additionalProperties": false,
@@ -482,10 +649,85 @@
       "title": "ServerConfig",
       "type": "object"
     },
+    "StopConfig": {
+      "additionalProperties": false,
+      "description": "Limits for one run. The first one reached stops it, and a person can resume it.",
+      "properties": {
+        "max_dollars": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Dollars"
+        },
+        "max_iterations": {
+          "default": 10,
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Max Iterations",
+          "type": "integer"
+        },
+        "max_tokens": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Tokens"
+        },
+        "max_verifier_rejections": {
+          "default": 3,
+          "maximum": 100,
+          "minimum": 1,
+          "title": "Max Verifier Rejections",
+          "type": "integer"
+        },
+        "timeout_seconds": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 604800,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Timeout Seconds"
+        }
+      },
+      "title": "StopConfig",
+      "type": "object"
+    },
     "StoreConfig": {
       "additionalProperties": false,
       "description": "Where spend, cached answers and Agent Passports are kept.",
       "properties": {
+        "agents_path": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Agents Path"
+        },
         "audit_path": {
           "anyOf": [
             {
@@ -669,6 +911,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "agents": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/AgentConfig"
+      },
+      "title": "Agents",
+      "type": "array"
+    },
     "budgets": {
       "default": [],
       "items": {

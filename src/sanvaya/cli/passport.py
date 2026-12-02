@@ -1,22 +1,35 @@
-"""``passport list``, ``passport show`` and ``passport verify``.
+"""``passport list``, ``show``, ``verify`` and ``replay``.
 
 These only read. They need the configuration file, to find the database, but no secrets.
+``replay`` runs no model, tool or policy: it reads what an agent run recorded.
 """
 
+import asyncio
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+
+from keelgate.loop import NotReplayableError, Recording, SqliteCheckpointStore, replay
 
 from sanvaya._brand import SLUG
 from sanvaya.audit import AuditChain
 from sanvaya.cli.output import err, out
 from sanvaya.config import load_config
-from sanvaya.config.settings import store_paths
+from sanvaya.config.base import NO_TEAM
+from sanvaya.config.settings import agents_dir_of, store_paths
+from sanvaya.harness.runtime import CHECKPOINTS
 from sanvaya.passport import problems
 from sanvaya.store import PassportRow, SqliteStore, StoreError
 
 
-def run(action: str, config_path: Path, *, run_id: str = "", limit: int = 20) -> int:
+def run(
+    action: str,
+    config_path: Path,
+    *,
+    run_id: str = "",
+    limit: int = 20,
+    revision: int | None = None,
+) -> int:
     config = load_config(config_path)
     paths = store_paths(config, config_path.resolve().parent)
     if paths is None:
@@ -31,14 +44,50 @@ def run(action: str, config_path: Path, *, run_id: str = "", limit: int = 20) ->
         store = SqliteStore(database)
         if action == "list":
             return _list(store, limit)
-        row = store.passport_get(run_id)
+        row = store.passport_get(run_id, revision)
         if row is None:
-            err(f"error: no Passport has the run id {run_id!r}")
+            err(f"error: no Passport has the run id {run_id!r}" + _revision_note(revision))
             return 1
-        return _show(row) if action == "show" else _verify(row, audit)
+        agents = agents_dir_of(config, config_path.resolve().parent)
+        return _one(action, row, audit, agents)
     except StoreError as exc:
         err(f"error: store: {exc} (has '{SLUG} up' been run since the last upgrade?)")
         return 1
+
+
+def _one(action: str, row: PassportRow, audit: Path, agents: Path | None) -> int:
+    if action == "replay":
+        return _replay(row, agents)
+    return _show(row) if action == "show" else _verify(row, audit)
+
+
+def _revision_note(revision: int | None) -> str:
+    return "" if revision is None else f" and revision {revision}"
+
+
+def _replay(row: PassportRow, directory: Path | None) -> int:
+    """Run the recorded plans, verdicts and tool results through a fresh loop."""
+    path = None if directory is None else directory / CHECKPOINTS
+    if path is None or not path.is_file():
+        err("error: there are no checkpoints, so there is nothing to replay")
+        return 1
+    tenant = row.team or NO_TEAM
+    checkpoints = SqliteCheckpointStore(path)
+    try:
+        report = asyncio.run(replay(Recording.from_store(checkpoints, tenant, run_id=row.run_id)))
+    except NotReplayableError as exc:
+        err(f"error: not replayable: {exc}")
+        return 1
+    finally:
+        checkpoints.close()
+    for divergence in (*report.divergences, *report.mismatched_calls):
+        err(f"different: {divergence}")
+    if not report.identical:
+        return 1
+    out("OK. The replay matches the run: the same plans, tool calls, results and answer.")
+    out("It asked no model, ran no tool and checked no policy. It does not show that a model")
+    out("would answer the same today, or that policy would decide the same.")
+    return 0
 
 
 def _show(row: PassportRow) -> int:
@@ -69,7 +118,7 @@ def _list(store: SqliteStore, limit: int) -> int:
     for row in rows:
         started = datetime.fromtimestamp(row.started_at, UTC).isoformat(timespec="seconds")
         out(
-            f"{started}  {row.run_id}  {row.status:<10} {row.stop_reason:<16} "
+            f"{started}  {row.run_id}  r{row.revision} {row.status:<10} {row.stop_reason:<16} "
             f"team={row.team or '-'} route={row.route}"
         )
     return 0

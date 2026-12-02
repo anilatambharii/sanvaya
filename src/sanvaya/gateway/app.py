@@ -1,11 +1,13 @@
 """The HTTP application."""
 
 import asyncio
-from collections.abc import AsyncIterator
+import re
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, Request, Response
+from fastapi.responses import JSONResponse
 from opentelemetry.sdk.trace.export import SpanExporter
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException
@@ -19,17 +21,22 @@ from sanvaya.config.settings import ClientKey, Settings
 from sanvaya.exposure import ExposureError, ExposureGuard, needs_approval, surface_of
 from sanvaya.gateway import guards
 from sanvaya.gateway.auth import authenticate
-from sanvaya.gateway.body import RequestError, read_json_object
+from sanvaya.gateway.body import read_json_object
 from sanvaya.gateway.errors import AuthenticationError, error_response
 from sanvaya.gateway.inference import Inference
 from sanvaya.gateway.run import Runs
+from sanvaya.harness import AgentRuns
 from sanvaya.passport import NA, ExposureApproval, Passports
 from sanvaya.passport.models import NotApplicable
 from sanvaya.providers import ProviderError, ToolStateStore, TransportFactory, build_providers
 from sanvaya.redaction import Scrubber
+from sanvaya.request_error import RequestError
 from sanvaya.routing import Router
 from sanvaya.store import SqliteStore
 from sanvaya.telemetry import Tracing
+
+_RUN_ID = re.compile(r"[0-9a-f]{32}")
+_START_FIELDS = frozenset({"agent", "goal", "as_of"})
 
 
 class Health(BaseModel):
@@ -94,6 +101,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
+        if agents is not None:
+            await agents.drain()  # runs that were not stopped by their caller going away
         if meter is not None:
             await meter.drain()  # spend records still being written
         if passports is not None:
@@ -101,6 +110,8 @@ def create_app(
         for provider in providers.values():
             await provider.aclose()
         await asyncio.to_thread(tracing.shutdown)  # sends the spans still waiting
+        if agents is not None:
+            agents.close()
 
     # The interactive docs and OpenAPI routes would be unauthenticated, so they are off.
     app = FastAPI(
@@ -125,6 +136,17 @@ def create_app(
         runs=Runs(tracing, passports, meter),
     )
     limit = settings.config.server.max_request_bytes
+    agents = None
+    if settings.config.agents and meter is not None and passports is not None:
+        agents = AgentRuns.from_settings(
+            settings,
+            inference=inference,
+            passports=passports,
+            tracing=tracing,
+            scrubber=scrubber,
+            meter=meter,
+            exposure=lambda: _approval_of(exposure),
+        )
 
     # The one added last runs first.
     if exposure is not None:
@@ -135,6 +157,44 @@ def create_app(
     def caller(authorization: Annotated[str | None, Header()] = None) -> ClientKey | None:
         return authenticate(authorization, settings.client_keys)
 
+    _add_error_handlers(app)
+
+    @app.get("/healthz")
+    async def healthz() -> Health:
+        return Health()
+
+    @app.get("/v1/models")
+    async def list_models(key: Annotated[ClientKey | None, Depends(caller)]) -> ModelList:
+        allowed = None if key is None else key.routes
+        return ModelList(
+            data=[
+                ModelInfo(id=route.model)
+                for route in settings.config.routes
+                if allowed is None or route.model in allowed
+            ]
+        )
+
+    # The key is checked before the body is read.
+    @app.post("/v1/chat/completions")
+    async def chat_completions(
+        request: Request, key: Annotated[ClientKey | None, Depends(caller)]
+    ) -> Response:
+        body = await read_json_object(request, limit)
+        return await inference.chat(body, key, request.is_disconnected)
+
+    @app.post("/v1/embeddings")
+    async def embeddings(
+        request: Request, key: Annotated[ClientKey | None, Depends(caller)]
+    ) -> Response:
+        body = await read_json_object(request, limit)
+        return await inference.embeddings(body, key, request.is_disconnected)
+
+    if agents is not None:
+        _add_agent_routes(app, agents, caller, limit)
+    return app
+
+
+def _add_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(AuthenticationError)
     async def on_authentication_error(_: Request, __: AuthenticationError) -> Response:
         return error_response(
@@ -170,34 +230,52 @@ def create_app(
             headers=dict(exc.headers) if exc.headers else None,
         )
 
-    @app.get("/healthz")
-    async def healthz() -> Health:
-        return Health()
 
-    @app.get("/v1/models")
-    async def list_models(key: Annotated[ClientKey | None, Depends(caller)]) -> ModelList:
-        allowed = None if key is None else key.routes
-        return ModelList(
-            data=[
-                ModelInfo(id=route.model)
-                for route in settings.config.routes
-                if allowed is None or route.model in allowed
-            ]
-        )
+def _add_agent_routes(
+    app: FastAPI,
+    agents: AgentRuns,
+    caller: Callable[..., ClientKey | None],
+    limit: int,
+) -> None:
+    """The run API. There is no route that approves anything: a person does that in a terminal."""
 
-    # The key is checked before the body is read.
-    @app.post("/v1/chat/completions")
-    async def chat_completions(
+    def run_id_of(value: str) -> str:
+        if not _RUN_ID.fullmatch(value):
+            raise RequestError(404, "No such run for this key.", code="run_not_found")
+        return value
+
+    @app.post("/v1/agent-runs")
+    async def start_run(
         request: Request, key: Annotated[ClientKey | None, Depends(caller)]
-    ) -> Response:
+    ) -> JSONResponse:
         body = await read_json_object(request, limit)
-        return await inference.chat(body, key, request.is_disconnected)
+        if set(body) - _START_FIELDS or not isinstance(body.get("agent"), str):
+            raise RequestError(
+                400,
+                "The body needs 'agent' and 'goal', and may have 'as_of'. Nothing else is read.",
+                code="invalid_request",
+            )
+        view = await agents.start(body["agent"], body.get("goal"), body.get("as_of"), key)
+        return JSONResponse(view.to_json())
 
-    @app.post("/v1/embeddings")
-    async def embeddings(
-        request: Request, key: Annotated[ClientKey | None, Depends(caller)]
-    ) -> Response:
+    @app.get("/v1/agent-runs/{run_id}")
+    async def get_run(
+        run_id: str, key: Annotated[ClientKey | None, Depends(caller)]
+    ) -> JSONResponse:
+        return JSONResponse((await agents.view(run_id_of(run_id), key)).to_json())
+
+    @app.post("/v1/agent-runs/{run_id}/resume")
+    async def resume_run(
+        request: Request, run_id: str, key: Annotated[ClientKey | None, Depends(caller)]
+    ) -> JSONResponse:
         body = await read_json_object(request, limit)
-        return await inference.embeddings(body, key, request.is_disconnected)
+        if body:
+            raise RequestError(400, "The body of a resume must be {}.", code="invalid_request")
+        return JSONResponse((await agents.resume(run_id_of(run_id), key)).to_json())
 
-    return app
+    @app.get("/v1/agent-runs/{run_id}/passport")
+    async def get_run_passport(
+        run_id: str, key: Annotated[ClientKey | None, Depends(caller)]
+    ) -> Response:
+        row = await agents.passport(run_id_of(run_id), key)
+        return Response(row.body, media_type="application/json")
