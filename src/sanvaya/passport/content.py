@@ -33,15 +33,27 @@ def record(name: str, value: Any, mode: PassportContent, scrubber: Scrubber) -> 
     try:
         text = canonical(value)
     except (ValueError, TypeError, RecursionError):
-        return Recorded(name=name, sha256=NA, recording="not_kept", content=NOT_RECORDED)
+        return Recorded(
+            name=name, sha256=NA, recording="not_kept", content=NOT_RECORDED, truncated=False
+        )
     original = sha256_of(text)
     if mode is PassportContent.HASH_ONLY:
-        return Recorded(name=name, sha256=original, recording="hash_only", content=NOT_RECORDED)
+        return Recorded(
+            name=name,
+            sha256=original,
+            recording="hash_only",
+            content=NOT_RECORDED,
+            truncated=False,
+        )
     if len(text) <= MAX_CONTENT_BYTES:
         try:
             copy = scrubber.value(value)
         except TooDeepError:
             pass
         else:
-            return Recorded(name=name, sha256=original, recording="redacted", content=copy)
-    return Recorded(name=name, sha256=original, recording="not_kept", content=NOT_RECORDED)
+            return Recorded(
+                name=name, sha256=original, recording="redacted", content=copy, truncated=False
+            )
+    return Recorded(
+        name=name, sha256=original, recording="not_kept", content=NOT_RECORDED, truncated=False
+    )

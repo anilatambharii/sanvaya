@@ -69,14 +69,21 @@ class Tracing:
         return cls(telemetry, settings)
 
     def request(
-        self, operation: str, route: str, attributes: Mapping[str, AttributeValue]
+        self,
+        operation: str,
+        route: str,
+        attributes: Mapping[str, AttributeValue],
+        *,
+        join: bool = False,
     ) -> "RequestTrace":
+        """Follow a request. With ``join``, it is a step of the trace that is already running."""
         if self._telemetry is None:
             return RequestTrace(self, None)
         span = self._telemetry.tracer.start_span(
             f"{operation} {route}",
-            context=Context(),  # a new trace: a client cannot choose the parent
-            kind=SpanKind.SERVER,
+            # Otherwise a new trace: a client cannot choose the parent.
+            context=None if join else Context(),
+            kind=SpanKind.INTERNAL if join else SpanKind.SERVER,
             attributes={**attributes, f"{SLUG}.operation": operation, f"{SLUG}.route": route},
         )
         return RequestTrace(self, span)

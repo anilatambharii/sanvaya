@@ -15,7 +15,11 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from keelgate.telemetry import Redactor
-from keelgate.telemetry.attributes import GEN_AI_USAGE_INPUT_TOKENS, GEN_AI_USAGE_OUTPUT_TOKENS
+from keelgate.telemetry.attributes import (
+    GEN_AI_USAGE_INPUT_TOKENS,
+    GEN_AI_USAGE_OUTPUT_TOKENS,
+    RUN_ID,
+)
 from pydantic import SecretStr
 
 from sanvaya._brand import SLUG
@@ -57,7 +61,15 @@ _CACHE_CHECK = tuple(p for p in KEELGATE_PATTERNS if p[0] in _NEEDED_NAMES) + EX
 
 # Span attributes whose values Sanvaya makes itself. A run of digits inside a random id can
 # look like a card number, and redacting it would stop the trace being found.
-_OWN_VALUES = frozenset({f"{SLUG}.run_id", GEN_AI_USAGE_INPUT_TOKENS, GEN_AI_USAGE_OUTPUT_TOKENS})
+_OWN_VALUES = frozenset(
+    {
+        f"{SLUG}.run_id",
+        RUN_ID,
+        "keelgate.trace_id",
+        GEN_AI_USAGE_INPUT_TOKENS,
+        GEN_AI_USAGE_OUTPUT_TOKENS,
+    }
+)
 
 
 class _SpanRedactor(Redactor):

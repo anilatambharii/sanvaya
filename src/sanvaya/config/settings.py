@@ -25,11 +25,13 @@ class ClientKey:
     team: str
     digest: bytes
     routes: frozenset[str] | None  # None means every route
+    agents: frozenset[str]  # none unless listed
 
 
 @dataclass(frozen=True)
 class Settings:
     config: Config
+    base_dir: Path  # where the configuration file is; relative paths in it start here
     client_keys: tuple[ClientKey, ...]
     provider_keys: Mapping[str, SecretStr]
     tls_context: ssl.SSLContext | None
@@ -37,6 +39,7 @@ class Settings:
     ca_contexts: Mapping[str, ssl.SSLContext]  # by provider name
     store_path: Path | None
     audit_path: Path | None
+    agents_dir: Path | None
     telemetry_headers: Mapping[str, SecretStr]
     telemetry_ca_context: ssl.SSLContext | None
     # Every key this server was given. They are kept only to remove them from anything
@@ -57,6 +60,16 @@ def store_paths(config: Config, base_dir: Path) -> tuple[Path, Path] | None:
     if config.store.audit_path is None:
         return database, database.with_name(f"{database.name}.audit")
     return database, resolve_path(config.store.audit_path, base_dir)
+
+
+def agents_dir_of(config: Config, base_dir: Path) -> Path | None:
+    """Where agent runs keep their state, or None without a store."""
+    if config.store is None or not config.agents:
+        return None
+    if config.store.agents_path is not None:
+        return resolve_path(config.store.agents_path, base_dir)
+    database = resolve_path(config.store.sqlite_path, base_dir)
+    return database.with_name(f"{database.name}.agents")
 
 
 def load_settings(path: Path, env: Mapping[str, str]) -> Settings:
@@ -82,6 +95,7 @@ class _Resolver:
         tls_context = self._tls_context()
         self._check_providers()
         store_path, audit_path = self._store_paths()
+        agents_dir = self._agents_dir()
         telemetry_headers, telemetry_ca_context = self._telemetry()
         if self._problems:
             raise ConfigError(self._problems)
@@ -96,6 +110,7 @@ class _Resolver:
             )
         return Settings(
             config=self._config,
+            base_dir=self._base_dir,
             client_keys=client_keys,
             provider_keys=provider_keys,
             tls_context=tls_context,
@@ -103,6 +118,7 @@ class _Resolver:
             ca_contexts=self._ca_contexts,
             store_path=store_path,
             audit_path=audit_path,
+            agents_dir=agents_dir,
             telemetry_headers=telemetry_headers,
             telemetry_ca_context=telemetry_ca_context,
             known_secrets=(
@@ -172,7 +188,9 @@ class _Resolver:
             seen.add(value)
             self._client_secrets.append(secret)
             routes = None if item.routes is None else frozenset(item.routes)
-            keys.append(ClientKey(item.name, item.team, digest_key(value), routes))
+            keys.append(
+                ClientKey(item.name, item.team, digest_key(value), routes, frozenset(item.agents))
+            )
         return tuple(keys)
 
     def _tls_context(self) -> ssl.SSLContext | None:
@@ -208,6 +226,21 @@ class _Resolver:
             elif path.exists():
                 self._warn_if_shared(path, label)
         return database, audit
+
+    def _agents_dir(self) -> Path | None:
+        directory = agents_dir_of(self._config, self._base_dir)
+        if directory is None:
+            return None
+        # Checkpoints and approvals hold what the model and the tools said, unredacted.
+        if is_inside_repository(directory):
+            self._problems.append(
+                f"store.agents_path: must be outside any Git repository: {directory}"
+            )
+        elif directory.exists() and not directory.is_dir():
+            self._problems.append(f"store.agents_path: is not a directory: {directory}")
+        elif directory.is_dir():
+            self._warn_if_shared(directory, "store.agents_path")
+        return directory
 
     def _telemetry(self) -> tuple[dict[str, SecretStr], ssl.SSLContext | None]:
         telemetry = self._config.telemetry

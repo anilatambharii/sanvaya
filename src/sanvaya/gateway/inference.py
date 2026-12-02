@@ -12,7 +12,6 @@ from sanvaya.cache import ExactCache, cache_key, finished_chat, has_embeddings
 from sanvaya.config.models import ProviderType
 from sanvaya.config.settings import ClientKey, Settings
 from sanvaya.gateway.body import (
-    RequestError,
     require_input,
     require_messages,
     require_model,
@@ -29,7 +28,9 @@ from sanvaya.passport import Ending
 from sanvaya.passport.content import digest
 from sanvaya.providers import JsonObject, Provider, ProviderError, ToolStateStore, TurnMemory
 from sanvaya.providers.anthropic import DEFAULT_MAX_TOKENS
+from sanvaya.request_error import RequestError
 from sanvaya.routing import (
+    Attempt,
     Limits,
     OpenStream,
     Pinned,
@@ -212,19 +213,13 @@ class Inference:
                 return response
             headers[CACHE_HEADER] = "miss"
 
-        async def attempt(target: Target) -> tuple[JsonObject, Charge | None]:
-            charge = await self._hold(request, target, request.body)
-            if charge is not None:
-                run.charged(charge)
-            try:
-                return await call(target), charge
-            except BaseException as error:  # also when the attempt runs out of time
-                if charge is not None:
-                    await charge.failed(error)
-                raise
-
         answer = await self._router.run(
-            route.model, targets, _limits(route), attempt, abandoned, observe=run.attempt
+            route.model,
+            targets,
+            _limits(route),
+            lambda target: self._attempt(request, target, call, run.charged),
+            abandoned,
+            observe=run.attempt,
         )
         value, charge = answer.value
         if charge is not None:
@@ -244,6 +239,59 @@ class Inference:
         response = JSONResponse(value, headers=headers)
         await run.end(_answered("completed", value))
         return response
+
+    async def _attempt(
+        self,
+        request: _Request,
+        target: Target,
+        call: Callable[[Target], Awaitable[JsonObject]],
+        charged: Callable[[Charge], None],
+    ) -> tuple[JsonObject, Charge | None]:
+        """One try at one target, with budget held for it and settled or released after."""
+        charge = await self._hold(request, target, request.body)
+        if charge is not None:
+            charged(charge)
+        try:
+            return await call(target), charge
+        except BaseException as error:  # also when the attempt runs out of time
+            if charge is not None:
+                await charge.failed(error)
+            raise
+
+    async def agent_chat(
+        self,
+        route_name: str,
+        body: dict[str, Any],
+        key: ClientKey | None,
+        *,
+        observe: Callable[[Attempt], None],
+        charged: Callable[[Charge], None],
+    ) -> tuple[JsonObject, Charge | None]:
+        """Ask a route for an answer on behalf of an agent run, with the same budgets and retries.
+
+        No cache is used: an agent's questions repeat rarely, and a stored answer could
+        stand in for a tool result that has since changed.
+        """
+        route = self._routes[route_name]
+        request = _Request(CHAT, body, route, key)
+
+        async def never() -> bool:
+            return False  # an agent run goes on after the call that started it has ended
+
+        answer = await self._router.run(
+            route.model,
+            self._targets(request),
+            _limits(route),
+            lambda target: self._attempt(
+                request, target, lambda t: t.provider.chat(body, t.model, t.memory), charged
+            ),
+            never,
+            observe=observe,
+        )
+        value, charge = answer.value
+        if charge is not None:
+            await charge.used(read_usage(value.get("usage"), needs_output=True))
+        return value, charge
 
     async def _streamed(
         self,

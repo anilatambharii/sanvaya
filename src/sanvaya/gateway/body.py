@@ -5,15 +5,7 @@ from typing import Any
 
 from fastapi import Request
 
-
-class RequestError(Exception):
-    """The request cannot be handled. The message is shown to the client."""
-
-    def __init__(self, status: int, message: str, *, code: str) -> None:
-        super().__init__(message)
-        self.status = status
-        self.message = message
-        self.code = code
+from sanvaya.request_error import RequestError
 
 
 async def read_json_object(request: Request, limit: int) -> dict[str, Any]:

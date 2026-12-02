@@ -15,8 +15,9 @@ from pydantic import BaseModel, ConfigDict
 NotApplicable = Literal["not applicable"]
 NA: NotApplicable = "not applicable"
 
-Kind = Literal["request", "agent_run"]  # only "request" is written today
-Status = Literal["incomplete", "completed", "failed"]
+# "paused" is an agent run that stopped and can be resumed, for example to wait for a person.
+Kind = Literal["request", "agent_run"]
+Status = Literal["incomplete", "completed", "failed", "paused"]
 Use = Literal["offered", "sent"]
 # "not_kept" means the original was too large or too deeply nested to keep a copy.
 Recording = Literal["redacted", "hash_only", "not_kept"]
@@ -40,7 +41,7 @@ class Header(_Part):
     kind: Kind
     team: str | NotApplicable
     key_name: str | NotApplicable
-    agent: str | NotApplicable  # reserved for agent runs
+    agent: str | NotApplicable
     parent_run_id: str | NotApplicable  # reserved for linked runs
     started_at: str
     ended_at: str | NotApplicable
@@ -74,13 +75,13 @@ class BudgetApplied(_Part):
     mode: str
 
 
-class ToolAllowed(_Part):  # reserved for agent runs
+class ToolAllowed(_Part):
     name: str
     side_effect: str
     schema_sha256: str
 
 
-class PolicyUsed(_Part):  # reserved for agent runs
+class PolicyUsed(_Part):
     engine: str
     version: str
 
@@ -107,10 +108,10 @@ class Allowed(_Part):
     targets: list[TargetAllowed]
     limits: Limits
     budgets: list[BudgetApplied]
-    grant: dict[str, Any] | NotApplicable  # reserved for agent runs
+    grant: dict[str, Any] | NotApplicable  # the claims of an agent run's grant, never its token
     tools: list[ToolAllowed]
     policy: list[PolicyUsed]
-    execution_mode: str | NotApplicable  # reserved for agent runs
+    execution_mode: str | NotApplicable  # "paper" for an agent run
     exposure: ExposureApproval | NotApplicable
     guardrails: list[GuardrailConfigured]
 
@@ -118,7 +119,7 @@ class Allowed(_Part):
 # ---------------------------------------------------------------- what did it know
 
 
-class ContextSource(_Part):  # reserved for agent runs
+class ContextSource(_Part):
     origin: str
     trust: str
     published_at: str | NotApplicable
@@ -143,6 +144,7 @@ class Transformation(_Part):  # reserved: nothing optimises model input or choic
 
 
 class ModelCall(_Part):
+    role: str  # "request" for a gateway request, "planner" or "verifier" for an agent run
     attempt: int
     provider: str
     model: str
@@ -152,7 +154,7 @@ class ModelCall(_Part):
 
 
 class Knew(_Part):
-    as_of: str | NotApplicable  # reserved for agent runs
+    as_of: str | NotApplicable
     context_sources: list[ContextSource]
     memory: list[MemoryItem]
     transformations: list[Transformation]
@@ -170,7 +172,7 @@ class Tokens(_Part):
     output: int
 
 
-class ModelIdentity(_Part):  # reserved for agent runs
+class ModelIdentity(_Part):
     provider: str
     model: str
 
@@ -180,13 +182,13 @@ class Stopped(_Part):
     detail: str | NotApplicable
     finish_reasons: list[str]
     attempts_made: int
-    iterations: int | NotApplicable  # reserved for agent runs
+    iterations: int | NotApplicable
     tokens: Tokens
     # Millionths of a US dollar, from the operator's prices, over every charged attempt.
     cost_microusd: int | Literal["not priced"]
     usage_source: UsageSource
-    planner: ModelIdentity | NotApplicable  # reserved for agent runs
-    verifier: ModelIdentity | NotApplicable  # reserved for agent runs
+    planner: ModelIdentity | NotApplicable
+    verifier: ModelIdentity | NotApplicable
     verifier_verdicts: list[str]
 
 
@@ -200,6 +202,8 @@ class Recorded(_Part):
     sha256: str | NotApplicable  # not applicable if it could not be hashed
     recording: Recording
     content: Any  # the redacted copy, or "not recorded"
+    # True if the copy that a replay uses was cut short. The hash is of the whole original.
+    truncated: bool
 
 
 class ProviderAttempt(_Part):
@@ -212,7 +216,9 @@ class ProviderAttempt(_Part):
     called: bool
 
 
-class ApprovalDecision(_Part):  # reserved for agent runs
+class ApprovalDecision(_Part):
+    approval_id: str
+    tool: str
     approver: str
     decided_at: str
     tier: str
@@ -233,7 +239,7 @@ class Replay(_Part):
     inputs: list[Recorded]
     outputs: list[Recorded]
     attempts: list[ProviderAttempt]
-    policy_decisions: list[dict[str, Any]]  # reserved for agent runs
+    policy_decisions: list[dict[str, Any]]
     approvals: list[ApprovalDecision]
     guardrail_results: list[GuardrailResult]
 

@@ -9,6 +9,7 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import Field, field_validator, model_validator
 
+from sanvaya.config.agents import NO_TEAM_AGENT_TENANT, AgentConfig
 from sanvaya.config.base import FilePath, ModelName, Name, SecretRef, StrictModel
 from sanvaya.config.network import check_endpoint_url, is_cleartext_remote, is_loopback_host
 from sanvaya.config.observability import PassportConfig, TelemetryConfig
@@ -71,6 +72,8 @@ class ClientKeyConfig(StrictModel):
     team: Name
     secret: SecretRef
     routes: Annotated[tuple[ModelName, ...], Field(min_length=1)] | None = None
+    # The agents this key may run. Unlike routes, none is allowed unless they are listed.
+    agents: tuple[Name, ...] = ()
 
 
 class ProviderType(StrEnum):
@@ -162,6 +165,7 @@ class Config(StrictModel):
     budgets: tuple[BudgetConfig, ...] = ()
     telemetry: TelemetryConfig | None = None
     passports: PassportConfig | None = None
+    agents: tuple[AgentConfig, ...] = ()
 
     @model_validator(mode="after")
     def _references_resolve(self) -> Self:
@@ -177,6 +181,7 @@ class Config(StrictModel):
         for key in self.client_keys:
             if set(key.routes or ()) - set(routes):
                 raise ValueError(f"client key '{key.name}' names a route that is not defined")
+        self._agents_resolve(set(routes))
         references = [p.api_key for p in self.providers.values() if p.api_key is not None]
         references += [key.secret for key in self.client_keys]
         if self.telemetry is not None:
@@ -184,6 +189,21 @@ class Config(StrictModel):
         if self.secrets_file is None and any(ref.file_key for ref in references):
             raise ValueError("a 'file_key' reference needs secrets_file to be set")
         return self
+
+    def _agents_resolve(self, routes: set[str]) -> None:
+        agents = [agent.name for agent in self.agents]
+        if len(set(agents)) != len(agents):
+            raise ValueError("agent names must be unique")
+        if self.agents and self.store is None:
+            raise ValueError("agents need 'store' to be set, because each run has a Passport")
+        for agent in self.agents:
+            if agent.route not in routes or agent.verifier_route not in routes | {None}:
+                raise ValueError(f"agent '{agent.name}' names a route that is not defined")
+        for key in self.client_keys:
+            if set(key.agents) - set(agents):
+                raise ValueError(f"client key '{key.name}' names an agent that is not defined")
+            if self.agents and key.team == NO_TEAM_AGENT_TENANT:
+                raise ValueError(f"'{NO_TEAM_AGENT_TENANT}' is reserved and cannot be a team name")
 
     @model_validator(mode="after")
     def _exposure_is_protected(self) -> Self:

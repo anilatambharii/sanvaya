@@ -131,8 +131,8 @@ class Store(Protocol):
         """Complete an unfinished record. A finished one is never changed."""
         ...
 
-    def passport_get(self, run_id: str) -> PassportRow | None:
-        """Return a run's newest revision."""
+    def passport_get(self, run_id: str, revision: int | None = None) -> PassportRow | None:
+        """Return a run's newest revision, or the one asked for."""
         ...
 
     def passport_list(self, limit: int) -> list[PassportRow]:
