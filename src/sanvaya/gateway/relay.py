@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -20,6 +21,7 @@ if TYPE_CHECKING:
     from hashlib import _Hash
 
 DONE = "[DONE]"
+_LINE_END = re.compile(r"\r\n|\r|\n")
 
 
 def asking_for_usage(body: Mapping[str, Any]) -> tuple[dict[str, Any], bool]:
@@ -156,5 +158,7 @@ def relayed(
 
 
 def _event(data: str) -> bytes:
-    lines = "".join(f"data: {line}\n" for line in data.split("\n"))
+    # A client reads a carriage return, a line feed or both as the end of a line, so the data is
+    # split on all three. Otherwise a lone carriage return could start a line of its own.
+    lines = "".join(f"data: {line}\n" for line in _LINE_END.split(data))
     return f"{lines}\n".encode()

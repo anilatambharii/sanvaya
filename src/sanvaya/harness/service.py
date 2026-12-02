@@ -271,7 +271,7 @@ class AgentRuns:
     def _runtime(self, agent: str, key: ClientKey | None) -> AgentRuntime:
         runtime = self._runtimes.get(agent)
         # An agent that a key may not run looks the same as one that does not exist.
-        if runtime is None or (key is not None and agent not in key.agents):
+        if runtime is None or (key is not None and not _may_run(key, agent, runtime)):
             raise _not_found("agent", "agent_not_found")
         return runtime
 
@@ -462,8 +462,10 @@ class AgentRuns:
             ),
             checkpoints=self._state.checkpoints,
             grant_token=token,
-            policy_context=lambda moment: PolicyContext(
-                as_of=moment, execution_mode="paper", limits=limits
+            # The policy sees the server's clock. A caller's 'as_of' decides only what the model
+            # is shown, so it cannot be used to step around a rule that depends on the date.
+            policy_context=lambda _moment: PolicyContext(
+                as_of=datetime.now(UTC), execution_mode="paper", limits=limits
             ),
             verifier=verifier,
             audit=self._state.audit,
@@ -551,6 +553,17 @@ class AgentRuns:
 def _note_failure(task: "asyncio.Task[Any]") -> None:
     if not task.cancelled() and task.exception() is not None:
         logger.error("an agent run ended with an error", exc_info=task.exception())
+
+
+def _may_run(key: ClientKey, agent: str, runtime: AgentRuntime) -> bool:
+    """A key runs an agent that it lists, and only when it may also use the agent's routes."""
+    if agent not in key.agents:
+        return False
+    if key.routes is None:
+        return True
+    config = runtime.parts.config
+    needed = {config.route, *([] if config.verifier_route is None else [config.verifier_route])}
+    return needed <= set(key.routes)
 
 
 def _as_of(value: object) -> datetime:

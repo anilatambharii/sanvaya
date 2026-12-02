@@ -12,7 +12,8 @@
 # Input, built by Keelgate and never by the model:
 #   input.action    {tool, side_effect, capability, args}
 #   input.resource  {order_id, amount}, from the validated arguments of the tool
-#   input.context   {as_of, execution_mode, limits}, from the settings of the agent
+#   input.context   {as_of, execution_mode, limits}: as_of is the server's clock, and the rest
+#                   come from the settings of the agent
 
 # METADATA
 # title: refunds

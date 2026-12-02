@@ -50,8 +50,17 @@ handled both as designed.
 - **Other Claude models,** including Opus.
 - **Many calls at once,** and the exposure and HTTPS modes.
 
+## Clients
+
+| Client | Version | Against what |
+|---|---|---|
+| OpenAI Python SDK | 3.60.0 (the version in `uv.lock`) | Sanvaya, over HTTP and over HTTPS, with **simulated** providers |
+| `httpx` | 0.28.1 | Sanvaya with **live** Anthropic, in the script above |
+
+**No app, IDE, coding agent or chat interface has been tried**, so none is named in these docs. Do
+not assume one works because it speaks the OpenAI format.
+
 ## Not tried at all
 
-- **OpenAI, OpenAI-compatible servers and Gemini.** They are untested against live services.
-- **Real apps and IDEs.** The only client used is Python's `httpx` and the OpenAI SDK against a
-  simulated provider.
+- **OpenAI, OpenAI-compatible servers and Gemini** against live services.
+- **Any real app or IDE.**

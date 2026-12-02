@@ -18,7 +18,7 @@ from agents import GOAL, AgentGateway, agent_config, lookup, refund, say, tool_c
 from sanvaya.config.spending import Period, ScopeKind
 from sanvaya.passport import problems
 from sanvaya.store import PassportRow, SqliteStore, StoreError
-from support import CLIENT_KEY, PROVIDER_KEY, WriteConfig
+from support import CLIENT_KEY, PROVIDER_KEY, WriteConfig, client_key_entry
 
 Make = Callable[..., AgentGateway]
 APPROVAL_SPAN = "keelgate.approval.approve"
@@ -779,3 +779,68 @@ def test_a_proposed_answer_is_still_checked_and_can_be_turned_back(
     finally:
         gateway.close()
         activate(None)
+
+
+# ------------------------------------------------ findings of the review of 2026-12-02
+
+FREEZE = """package freeze
+
+import rego.v1
+
+default decision := {"effect": "ALLOW", "reasons": ["no freeze"], "approval_tier": null}
+
+decision := {
+	"effect": "DENY",
+	"reasons": ["a change freeze is in force"],
+	"approval_tier": null,
+} if {
+\tinput.context.as_of >= "2020-01-01"
+}
+"""
+
+
+def test_a_caller_cannot_use_as_of_to_step_around_a_rule_about_the_date(
+    write_config: WriteConfig, tmp_path: Path
+) -> None:
+    pack = tmp_path / "freeze"
+    pack.mkdir()
+    (pack / "freeze.rego").write_text(FREEZE, encoding="utf-8")
+    agent_list = agent_config(tmp_path)["agents"]
+    agent_list[0]["policy"]["pack"] = str(pack)
+    agent_list[0]["policy"]["query"] = "data.freeze.decision"
+    gateway = AgentGateway(
+        write_config,
+        tmp_path,
+        [refund(10), say("Refused."), refund(10, refund_id="r-2"), say("Refused.")],
+        agents=agent_list,
+    )
+    try:
+        for extra in ({}, {"as_of": "1999-01-01T00:00:00+00:00"}):
+            run = gateway.start(**extra).json()
+            decisions = gateway.passport(run["id"])["replay"]["policy_decisions"]
+            (decision,) = (d for d in decisions if d["tool"] == "issue_refund")
+            assert (decision["effect"], decision["status"]) == ("DENY", "DENIED"), extra
+    finally:
+        gateway.close()
+        activate(None)
+
+
+def test_a_key_that_may_not_use_the_agents_route_may_not_run_the_agent(agents: Make) -> None:
+    routes = [
+        {"model": "assistant", "targets": [{"provider": "up", "model": "m"}], "retries": 0},
+        {"model": "fast", "targets": [{"provider": "up", "model": "m"}], "retries": 0},
+    ]
+    only_fast = client_key_entry(agents=["refunds"], routes=["fast"])
+    gateway = agents(say("hi"), routes=routes, client_keys=[only_fast])
+    refused = gateway.start()
+    assert (refused.status_code, refused.json()["error"]["code"]) == (404, "agent_not_found")
+    both = client_key_entry(agents=["refunds"], routes=["fast", "assistant"])
+    allowed = agents(say("done."), routes=routes, client_keys=[both]).start()
+    assert (allowed.status_code, allowed.json()["status"]) == (200, "completed")
+
+
+def test_a_key_in_a_tool_name_or_call_id_is_removed_from_the_passport(agents: Make) -> None:
+    echoed = tool_call(f"tool_{PROVIDER_KEY}", {}, call_id=f"call_{PROVIDER_KEY}")
+    gateway = agents(echoed, say("That tool does not exist."))
+    run = gateway.start().json()
+    assert PROVIDER_KEY not in gateway.row(run["id"]).body

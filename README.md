@@ -12,7 +12,7 @@ A self-hosted, open source control layer for AI models, by Ambharii Labs. Built 
 - `sanvaya up` starts a server with `GET /healthz` and `GET /v1/models`.
 - **Chat completions (with and without streaming) and embeddings** for OpenAI,
   OpenAI-compatible servers, Anthropic and Google Gemini, with your own provider keys. Tested with
-  the OpenAI Python SDK against **simulated** providers, and briefly against **live Anthropic**
+  the OpenAI Python SDK (version 3.60.0) against **simulated** providers, and briefly against **live Anthropic**
   only ([live tests](docs/LIVE_TESTS.md)).
 - **Model aliases with retries, fallback and time limits.** Only failures that may pass are
   retried. A fallback sends your prompt to the next provider, and retries can be billed
@@ -74,7 +74,7 @@ Later:
 - Token optimisation, with quality tests before anything changes what a model sees
 - Basic eval replay
 
-[PLAN.md](PLAN.md) has the design, the milestones and the checklist that must be met before v0.1 is
+[PLAN.md](https://github.com/anilatambharii/sanvaya/blob/main/PLAN.md) has the design, the milestones and the checklist that must be met before v0.1 is
 announced.
 
 ## Try it from source
@@ -89,6 +89,11 @@ export OPENAI_API_KEY=placeholder   # enough to start; a real key is needed to g
 uv run sanvaya check --config examples/sanvaya.yaml
 uv run sanvaya up --config examples/sanvaya.yaml
 ```
+
+In PowerShell, set the variable with `$env:OPENAI_API_KEY = "placeholder"` instead of `export`.
+`check` does not contact a provider, so a placeholder passes it. A real call also needs a real
+model name in place of `replace-with-a-model-name` in the example, and a real key. `up` keeps
+running in that terminal until you stop it with Ctrl+C.
 
 In another terminal:
 
