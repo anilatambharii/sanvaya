@@ -17,8 +17,25 @@ ORDERS = {
     "A-1001": {"customer": "Casey", "total": 40.0},
     "A-1002": {"customer": "Robin", "total": 180.0},
 }
-# The refunds "issued". The list is lost when the server stops.
+# The refunds "issued". The list is lost when the server stops. It is shared by every caller:
+# a real tool would keep this per customer account, in the system that holds the orders.
 PAPER_REFUNDS: list[dict[str, object]] = []
+
+
+def already_refunded(order_id: str) -> float:
+    return sum(float(r["amount"]) for r in PAPER_REFUNDS if r["order_id"] == order_id)  # type: ignore[arg-type]
+
+
+def refund_facts(args: "RefundIn") -> dict[str, object]:
+    """What the policy decides on. The policy sees the refunds already made for the order, so
+    that many small refunds do not add up to a large one that nobody was asked about."""
+    order = ORDERS.get(args.order_id)
+    return {
+        "order_id": args.order_id,
+        "amount": args.amount,
+        "already_refunded": already_refunded(args.order_id),
+        "order_total": None if order is None else float(order["total"]),
+    }
 
 
 class LookupIn(BaseModel):
@@ -63,10 +80,14 @@ def lookup_order(args: LookupIn) -> LookupOut:
     side_effect=SideEffect.WRITE,
     idempotency_key=lambda a: a.refund_id,
     # What the policy reads as input.resource.
-    resource=lambda a: {"order_id": a.order_id, "amount": a.amount},
+    resource=refund_facts,
 )
 def issue_refund(args: RefundIn) -> RefundOut:
     """Issue a refund for an order. In this example it is a note in a list, nothing more."""
+    order = ORDERS.get(args.order_id)
+    if order is None or already_refunded(args.order_id) + args.amount > float(order["total"]):
+        # Checked again here, as the tool runs, because the policy decided on earlier facts.
+        raise ValueError("the refunds for this order would be more than its total")
     PAPER_REFUNDS.append(args.model_dump())
     return RefundOut(refund_id=args.refund_id, status="paper refund recorded")
 

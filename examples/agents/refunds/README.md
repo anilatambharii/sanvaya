@@ -7,7 +7,7 @@ list in memory. Read [docs/AGENTS.md](../../../docs/AGENTS.md) first.
 | File | What it is |
 |---|---|
 | [tools.py](tools.py) | Two tools. `lookup_order` only reads. `issue_refund` is a write, and carries an id so that sending the same refund twice cannot refund twice |
-| [policy/refunds.rego](policy/refunds.rego) | A refund up to `auto_refund_limit` goes ahead, one up to `max_refund` waits for a person, a larger one is refused. Anything else is refused |
+| [policy/refunds.rego](policy/refunds.rego) | A refund goes ahead if what the order has been refunded in all, with this one, is up to `auto_refund_limit`. Up to `max_refund` it waits for a person, and more is refused. The refunds may never add up to more than the order. Anything else is refused. Judging the total, not each call, is what stops many small refunds from getting around the limits |
 | [sanvaya.yaml](sanvaya.yaml) | The settings. The limits are 50 and 500 |
 
 ## Run it
