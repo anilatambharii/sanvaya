@@ -197,7 +197,13 @@ def _up(settings: Settings, approvals: ApprovalStore) -> int:
         err(f"error: agents: {exc}")
         return 1
     err(f"{PRODUCT_NAME} {__version__} (alpha) listening on {base_url(settings)}")
-    server.run()
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        # Uvicorn finishes its own shutdown, then re-raises the interrupt. A person who
+        # pressed Ctrl+C asked for this, so it is not an error and needs no traceback.
+        err(f"{PRODUCT_NAME} stopped.")
+        return 0
     if server.stop_reason is not None:
         err(f"error: stopped: {server.stop_reason}")
         return 1

@@ -102,8 +102,14 @@ curl http://127.0.0.1:8080/healthz
 curl http://127.0.0.1:8080/v1/models
 ```
 
-The example listens on this machine only, over plain HTTP. To turn on HTTPS, see
-[docs/CONFIG.md](docs/CONFIG.md#https).
+You should see `{"status":"ok"}` and a list with one model. In Windows PowerShell, type
+`curl.exe` (with the `.exe`), because plain `curl` there is a different command. Pasting a URL
+into a browser works too. Do not type a bare URL into a terminal.
+
+The example listens on this machine only, over plain HTTP. To check that, run
+`netstat -an | findstr 8080` (Windows) or `ss -ltn | grep 8080` (Linux). The line should start with
+`127.0.0.1:8080`. A `0.0.0.0:0` further along the line is the column for the remote side, not a
+second listener. To turn on HTTPS, see [docs/CONFIG.md](docs/CONFIG.md#https).
 
 ## Development
 
@@ -114,6 +120,11 @@ uv run ruff format --check .
 uv run mypy
 uv run pytest
 ```
+
+The tests need the `openssl` command on your PATH, to test HTTPS, and they fail, not skip,
+without it. On Windows, Git for Windows ships one in `C:\Program Files\Git\usr\bin`. The full run
+takes from about 2 to 10 minutes. Three tests skip on Windows, because they check POSIX file
+permissions.
 
 The HTTPS tests need the `openssl` command. They create temporary certificates for each run.
 
