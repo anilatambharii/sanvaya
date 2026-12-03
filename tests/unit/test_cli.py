@@ -96,6 +96,27 @@ def test_up_runs_the_server(
     assert_no_secrets(output.out + output.err)
 
 
+def test_ctrl_c_stops_up_quietly(
+    env: None,
+    monkeypatch: pytest.MonkeyPatch,
+    write_config: WriteConfig,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    class FakeServer:
+        exposure = None
+        stop_reason = None
+        started = True
+
+        def run(self) -> None:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr("sanvaya.cli.commands.build_server", lambda *_: FakeServer())
+    assert main(["up", "--config", str(write_config())]) == 0
+    output = capsys.readouterr()
+    assert "stopped." in output.err
+    assert "Traceback" not in output.err
+
+
 def test_default_config_path(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
