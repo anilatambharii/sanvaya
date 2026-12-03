@@ -26,7 +26,11 @@ Until L1 to L3 and L5 are done, a tag would say more than we know. A pre-release
    it, because it is not reserved. On pypi.org, add a *pending trusted publisher*: owner
    `anilatambharii`, repository `sanvaya`, workflow `publish.yml`, environment `pypi`.
 2. **GitHub.** In the repository settings, create the environment `pypi` and add yourself as a
-   required reviewer. Every real upload then waits for your approval.
+   required reviewer. Every real upload then waits for your approval. Untick *Allow
+   administrators to bypass configured protection rules*, or an administrator can skip the
+   approval. Under *Deployment branches and tags*, choose *Selected branches and tags* and add the
+   rule `v*` with the type **Tag**. A rule of type *Branch* does not match a tag, and the
+   deployment would be refused.
 3. **Vulnerability reporting.** In the repository settings under *Security*, turn on private
    vulnerability reporting, so the link in [SECURITY.md](../SECURITY.md) works. Test it once.
 
