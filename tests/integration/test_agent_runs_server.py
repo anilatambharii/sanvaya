@@ -5,6 +5,8 @@ at the collector and a Passport that is valid, sealed and replays.
 """
 
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -18,8 +20,10 @@ from loopback import Reply, accept
 from loopback import serving as stub
 from passports import VALIDATOR
 from sanvaya.cli import main
-from sanvaya.config import load_settings
+from sanvaya.config import load_config, load_settings
+from sanvaya.config.settings import agents_dir_of
 from sanvaya.gateway import base_url, build_server
+from sanvaya.harness.runtime import CHECKPOINTS
 from sanvaya.store import SqliteStore
 from support import CLIENT_KEY, ENV, PROVIDER_KEY, WriteConfig
 from terminal import at_a_terminal
@@ -110,6 +114,14 @@ def test_a_run_with_an_approval_and_a_resume_is_one_trace_and_a_passport_that_re
                 == 0
             )
         assert main(["passport", "replay", run_id, "--config", str(path)]) == 0
+
+        # The checkpoints are not sealed, so editing them is not caught by 'verify'. Replay
+        # compares them with the hashes in the Passport, and must notice.
+        agents = agents_dir_of(load_config(path), path.parent)
+        assert agents is not None
+        with closing(sqlite3.connect(agents / CHECKPOINTS)) as db, db:
+            db.execute("UPDATE loop_checkpoints SET state = replace(state, '120', '9999')")
+        assert main(["passport", "replay", run_id, "--config", str(path)]) == 1
 
         spans = spans_in([body for _path, _headers, body in collector.requests])
         # The approval command ran in this process, so its own span is exported too. In use it

@@ -5,6 +5,7 @@ import json
 import ssl
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
+from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.parse import quote
 
@@ -21,10 +22,32 @@ ANSWER_TIMEOUT = httpx.Timeout(None, connect=CONNECT_TIMEOUT)
 # A stream that sends nothing at all for this long is taken to be dead.
 STREAM_TIMEOUT = httpx.Timeout(None, connect=CONNECT_TIMEOUT, read=600.0)
 MAX_UPSTREAM_MESSAGE = 2000
+# A longest number of seconds a provider's Retry-After may hold; more digits are not a wait.
+MAX_RETRY_AFTER_DIGITS = 9
 # A run of this many characters of a key, found in an error message, is taken as a copy of it.
 PARTIAL_KEY_RUN = 12
 # No connection was made, so the provider never saw the request.
 _NEVER_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+
+
+def clean_retry_after(value: str | None) -> str | None:
+    """Keep a provider's ``Retry-After`` only if it is a number of seconds or an HTTP date.
+
+    The value goes on to the client in a header, so anything else, such as a long text, a
+    non-ASCII character or a copy of a key, is dropped instead of passed on.
+    """
+    if value is None:
+        return None
+    text = value.strip()
+    if text.isascii() and text.isdigit() and len(text) <= MAX_RETRY_AFTER_DIGITS:
+        return text
+    if len(text) > 64 or not text.isascii() or not text.isprintable():  # noqa: PLR2004
+        return None
+    try:
+        when = parsedate_to_datetime(text)
+    except (ValueError, TypeError):
+        return None
+    return text if when.tzinfo is not None else None
 
 
 def hide_key(message: str, key: str) -> str:
@@ -117,11 +140,25 @@ class UpstreamHttp:
         self, path: str, body: Mapping[str, Any], waits: httpx.Timeout
     ) -> AsyncIterator[httpx.Response]:
         try:
+            # Encoded here so that a number httpx would refuse, such as 1e999, is caught before
+            # anything is sent, and is not taken for a call that may have cost money.
+            content = json.dumps(
+                body, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+            ).encode("utf-8")
+        except ValueError:  # includes UnicodeEncodeError
+            raise ProviderError(
+                400,
+                "The request holds a value that cannot be sent as JSON.",
+                code="invalid_request",
+                error_type="invalid_request_error",
+                nothing_sent=True,
+            ) from None
+        try:
             async with self._client.stream(
                 "POST",
                 f"{self._base_url}{path}",
-                json=body,
-                headers=self._headers,
+                content=content,
+                headers={**self._headers, "content-type": "application/json"},
                 timeout=waits,
             ) as response:
                 if response.status_code != 200:  # noqa: PLR2004
@@ -134,14 +171,14 @@ class UpstreamHttp:
                 yield response
         except httpx.TimeoutException as exc:
             raise timed_out(may_have_cost=not isinstance(exc, _NEVER_SENT)) from None
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
             # The class name says what failed. The text could hold a URL, so it is left out.
             raise ProviderError(
                 502,
                 f"Could not complete the request to the provider ({type(exc).__name__}).",
                 code="upstream_connection_error",
                 retryable=True,
-                may_have_cost=not isinstance(exc, _NEVER_SENT),
+                may_have_cost=not isinstance(exc, (*_NEVER_SENT, httpx.InvalidURL)),
             ) from None
 
     def _refusal(self, response: httpx.Response) -> ProviderError:
@@ -168,7 +205,7 @@ class UpstreamHttp:
                 self._upstream_message(response, "The provider's rate limit was reached."),
                 code="upstream_rate_limited",
                 error_type="rate_limit_error",
-                retry_after=response.headers.get("retry-after"),
+                retry_after=clean_retry_after(response.headers.get("retry-after")),
                 retryable=True,
             )
         if 400 <= status < 500:  # noqa: PLR2004
@@ -183,7 +220,7 @@ class UpstreamHttp:
             f"The provider failed with status {status}.",
             code="upstream_error",
             retryable=status >= 500,  # noqa: PLR2004
-            retry_after=response.headers.get("retry-after"),
+            retry_after=clean_retry_after(response.headers.get("retry-after")),
         )
 
     def _upstream_message(self, response: httpx.Response, fallback: str) -> str:

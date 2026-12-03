@@ -120,6 +120,7 @@ def create_app(
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
+        redirect_slashes=False,  # a redirect would be built from the Host header, unchecked
         lifespan=lifespan,
     )
     held = settings.config.server.tool_state
