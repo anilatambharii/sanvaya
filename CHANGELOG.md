@@ -2,9 +2,9 @@
 
 Sanvaya is alpha. Changes can break between 0.x releases.
 
-## Unreleased
+## 0.1.0a1 (pre-release; not released until the tag is pushed)
 
-Nothing has been released. v0.1.0 has not been tagged, and the package is not on PyPI.
+Nothing has been released yet. This is the first pre-release. It is not tagged, and the package is not on PyPI, until a person pushes the tag and approves the upload.
 
 Built so far, each in its own pull request. On 2026-12-02 chat, streaming, tool use and agent runs
 were tried live against Anthropic, and nothing else. See [live tests](docs/LIVE_TESTS.md).

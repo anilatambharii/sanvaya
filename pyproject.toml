@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "sanvaya"
-version = "0.1.0.dev0"
+version = "0.1.0a1"
 description = "A self-hosted, OpenAI-compatible control layer for AI models. Alpha, under development."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -12,7 +12,7 @@ license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{ name = "Ambharii Labs" }]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
