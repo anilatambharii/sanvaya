@@ -431,3 +431,114 @@ def test_requests_are_refused_once_the_approval_ends(
 @pytest.mark.parametrize(("host", "expected"), [("10.0.0.1", "10.0.0.1:8080"), ("::", "[::]:8080")])
 def test_listen_address(host: str, expected: str) -> None:
     assert listen_address(host, 8080) == expected
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"server": {**PROXY, "max_request_bytes": 100 * 1024 * 1024}},
+        {
+            "providers": {
+                "openai": {
+                    "type": "openai",
+                    "api_key": {"env": "OPENAI_API_KEY"},
+                    "base_url": "https://other.example/v1",
+                }
+            }
+        },
+        {
+            "routes": [
+                {"model": "fast", "targets": [{"provider": "openai", "model": "other-model"}]}
+            ]
+        },
+        {
+            "routes": [
+                {
+                    "model": "fast",
+                    "targets": [{"provider": "openai", "model": "model-a"}],
+                    "retries": 5,
+                }
+            ]
+        },
+    ],
+    ids=["request-size", "provider-address", "route-target", "route-retries"],
+)
+def test_settings_that_decide_what_a_caller_can_do_void_the_approval(
+    change: dict[str, Any], write_config: WriteConfig, state_dir: Path, tmp_path: Path
+) -> None:
+    store = store_for(state_dir, tmp_path)
+    base = {"routes": [{"model": "fast", "targets": [{"provider": "openai", "model": "model-a"}]}]}
+    grant(store, surface_of(exposed(write_config, **base)))
+    verdict = store.check(surface_of(exposed(write_config, **{**base, **change})), NOW)
+    assert verdict.problem is not None
+    assert verdict.problem.startswith("these changed since the approval:")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"grant": {"max_cost": 1_000_000}},
+        {"stop": {"max_iterations": 99}},
+        {"policy": {"limits": {"refund_approval_threshold": 1_000_000}}},
+        {"context_sources": [f"{__file__}:extra"]},
+    ],
+    ids=["grant-cost", "stop-limit", "policy-limit", "context-source"],
+)
+def test_an_agents_limits_and_grant_void_the_approval(
+    change: dict[str, Any], write_config: WriteConfig, state_dir: Path, tmp_path: Path
+) -> None:
+    base = {
+        "store": {"sqlite_path": str(tmp_path / "s.db")},
+        "client_keys": [client_key_entry(agents=["refunds"])],
+        "agents": [_agent()],
+    }
+    store = store_for(state_dir, tmp_path)
+    grant(store, surface_of(exposed(write_config, **base)))
+    changed = {**base, "agents": [_agent(**change)]}
+    verdict = store.check(surface_of(exposed(write_config, **changed)), NOW)
+    assert verdict.problem is not None and "agents" in verdict.problem
+
+
+def test_rotating_a_keys_secret_does_not_void_the_approval(
+    write_config: WriteConfig, state_dir: Path, tmp_path: Path
+) -> None:
+    # Deliberate: a key's value is not part of the approval, so that rotating keys needs none.
+    store = store_for(state_dir, tmp_path)
+    grant(store, surface_of(exposed(write_config)))
+    rotated = {**ENV, "APP_KEY": "rotated-key-" + "z" * 40}
+    changed = load_settings(write_config(server=PROXY, client_keys=[client_key_entry()]), rotated)
+    assert changed.client_keys[0].digest != exposed(write_config).client_keys[0].digest
+    assert store.check(surface_of(changed), NOW).problem is None
+
+
+def test_a_revoked_approval_cannot_be_put_back_from_a_copy(
+    write_config: WriteConfig, state_dir: Path, tmp_path: Path
+) -> None:
+    store = store_for(state_dir, tmp_path)
+    surface = surface_of(exposed(write_config))
+    grant(store, surface)
+    copy = store.path.read_bytes()
+    store.revoke("someone")
+    store.path.write_bytes(copy)
+    assert store.check(surface, NOW).problem == "this approval was revoked"
+    grant(store, surface)  # a new approval has a new id and is accepted
+    assert store.check(surface, NOW).problem is None
+
+
+def test_the_approval_prompt_shows_agents_and_what_else_is_covered(
+    write_config: WriteConfig, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from sanvaya.cli.expose import _show  # noqa: PLC0415
+
+    settings = exposed(
+        write_config,
+        store={"sqlite_path": str(tmp_path / "s.db")},
+        client_keys=[client_key_entry(agents=["refunds"])],
+        agents=[_agent()],
+    )
+    _show(surface_of(settings))
+    shown = capsys.readouterr().out
+    assert "may run agents: refunds" in shown
+    assert "agent:       refunds, route fast" in shown
+    assert "may be granted: orders:read" in shown
+    assert "does not cover a key's secret value" in shown

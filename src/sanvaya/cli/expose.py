@@ -124,6 +124,21 @@ def _show(surface: Surface) -> None:
         out(f"  certificate: SHA-256 {surface.certificate_sha256}")
     for key in surface.client_keys:
         out(f"  client key:  {key.name} (team {key.team}), routes: {', '.join(key.routes)}")
+        if key.agents:
+            out(f"               may run agents: {', '.join(key.agents)}")
+    for agent in surface.agents:
+        verifier = (
+            "" if agent.verifier_route is None else f", verifier route {agent.verifier_route}"
+        )
+        out(f"  agent:       {agent.name}, route {agent.route}{verifier}")
+        out(f"               may be granted: {', '.join(agent.capabilities)}")
+    out("")
+    out("  This approval also covers the settings of every provider, route and agent, and the")
+    out("  request size limit, so a change to any of them needs a new approval:")
+    out(f"    providers {surface.providers_sha256[:12]}, routes {surface.routes_sha256[:12]},")
+    out(f"    limits {surface.server_limits_sha256[:12]}")
+    out("  It does not cover a key's secret value, the code that an agent's tools run, or the")
+    out("  text of a policy file.")
     out("")
     out("Sanvaya cannot tell whether this address can be reached from the internet, and it")
     out("does not see firewalls, tunnels, port forwards or proxies. Check them yourself.")
