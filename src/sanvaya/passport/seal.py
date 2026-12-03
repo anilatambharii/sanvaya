@@ -5,6 +5,7 @@ would be. Checking takes that one field out again and compares.
 """
 
 import json
+from datetime import UTC, datetime
 
 from pydantic import ValidationError
 
@@ -37,6 +38,19 @@ def problems(row: PassportRow, chain: AuditChain) -> list[str]:
     found = []
     if (header.run_id, header.revision, header.status) != (row.run_id, row.revision, row.status):
         found.append("the record and the columns it is stored under disagree")
+    # These columns are read by ``list`` and ``replay``, but they are not part of the sealed
+    # body, so they must be checked against it.
+    kept = (header.team, passport.allowed.route, header.started_at, passport.stopped.reason)
+    stored = (
+        NA if row.team is None else row.team,
+        row.route,
+        datetime.fromtimestamp(row.started_at, UTC).isoformat(),
+        row.stop_reason,
+    )
+    if kept != stored:
+        found.append(
+            "the team, route, start time or stop reason in the columns differ from the record"
+        )
     if header.status == "incomplete":
         return [*found, "the run did not finish, so the record was never sealed"]
     if header.audit == NA:

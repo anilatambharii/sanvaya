@@ -77,6 +77,42 @@ def test_verify_fails_on_an_edited_record(
     assert "error:" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    "column",
+    ["team = 'someone-else'", "route = 'evil'", "started_at = 1", "stop_reason = 'error'"],
+)
+def test_verify_fails_when_a_column_that_list_and_replay_trust_was_changed(
+    column: str, recorded: tuple[Recording, str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    recording, config, run_id = recorded
+    with closing(sqlite3.connect(recording.path)) as db, db:
+        db.execute(f"UPDATE passports SET {column}")  # noqa: S608 - fixed test values
+    assert main(["passport", "verify", run_id, "--config", config]) == 1
+    assert "columns differ from the record" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        '{"a":' * 5000 + "1" + "}" * 5000,
+        '{"passport_version":"0","x":' + "[" * 200 + "1" + "]" * 200 + "}",
+        '{"n":' + "9" * 5000 + "}",
+    ],
+    ids=["deep-object", "deep-array", "huge-integer"],
+)
+def test_a_hostile_record_is_reported_and_does_not_crash_show_or_verify(
+    body: str, recorded: tuple[Recording, str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    recording, config, run_id = recorded
+    with closing(sqlite3.connect(recording.path)) as db, db:
+        db.execute("UPDATE passports SET body = ?", (body,))
+    # Showing JSON that is merely odd is not an error. It must not crash.
+    assert main(["passport", "show", run_id, "--config", config]) in (0, 1)
+    capsys.readouterr()
+    assert main(["passport", "verify", run_id, "--config", config]) == 1
+    assert "error:" in capsys.readouterr().err
+
+
 def test_limit(recorded: tuple[Recording, str, str], capsys: pytest.CaptureFixture[str]) -> None:
     recording, config, first = recorded
     recording.gateway.answers.append(json_answer(completion()))

@@ -49,6 +49,11 @@ def check_endpoint_url(url: str) -> None:
         raise ValueError("must not contain a user name or password")
     if parts.query or parts.fragment:
         raise ValueError("must not contain a query string or fragment")
+    # urlsplit drops tabs and line breaks silently, and httpx later refuses them.
+    if any(char.isspace() or not char.isprintable() for char in url):
+        raise ValueError("must not contain spaces or control characters")
+    if ".." in parts.path.split("/"):
+        raise ValueError("must not contain a '..' path segment")
 
 
 def is_cleartext_remote(url: str) -> bool:
