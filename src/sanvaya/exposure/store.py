@@ -20,6 +20,7 @@ from sanvaya.exposure.surface import Surface
 
 STATE_DIR_VARIABLE = f"{SLUG.upper()}_STATE_DIR"
 LOG_FILENAME = "exposure.log"
+REVOKED_FILENAME = "revoked.txt"
 CLOCK_SKEW = timedelta(minutes=5)
 
 
@@ -54,6 +55,7 @@ class ApprovalStore:
         digest = hashlib.sha256(str(self.config_path).encode()).hexdigest()[:16]
         self.path = state_dir / f"exposure-{digest}.json"
         self.log_path = state_dir / LOG_FILENAME
+        self.revoked_path = state_dir / REVOKED_FILENAME
 
     @classmethod
     def from_environment(cls, env: Mapping[str, str], config_path: Path) -> Self:
@@ -82,11 +84,21 @@ class ApprovalStore:
                 raise ExposureError("there is no approval")
             if is_writable_by_others(self.path) or is_writable_by_others(self.path.parent):
                 raise ExposureError("other users can change the approval file or its directory")
-            return Approval.model_validate_json(self.path.read_bytes())
+            approval = Approval.model_validate_json(self.path.read_bytes())
+            if approval.approval_id in self._revoked_ids():
+                raise ExposureError("this approval was revoked")
+            return approval
         except (OSError, ValidationError) as exc:
             raise ExposureError(
                 f"the approval file cannot be read or is not valid: {self.path}"
             ) from exc
+
+    def _revoked_ids(self) -> frozenset[str]:
+        """Ids that were revoked. A copy of an approval file put back does not revive one."""
+        try:
+            return frozenset(self.revoked_path.read_text(encoding="utf-8").split())
+        except FileNotFoundError:
+            return frozenset()
 
     def save(self, approval: Approval) -> None:
         self._refuse_repository()
@@ -106,8 +118,13 @@ class ApprovalStore:
         if not self.path.is_file():
             return False
         try:
-            # Removed first: failing to log must never keep an approval alive.
+            current = self.current()
+            # Removed before anything is written: failing to log must never keep an approval
+            # alive.
             self.path.unlink()
+            if current is not None:
+                with self.revoked_path.open("a", encoding="utf-8") as stream:
+                    stream.write(f"{current.approval_id}\n")
             self.record("revoked", None, by=by)
         except OSError as exc:
             raise ExposureError(f"revoking did not complete: {exc}") from exc

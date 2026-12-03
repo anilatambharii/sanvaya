@@ -4,6 +4,10 @@ Sanvaya is alpha. Changes can break between 0.x releases.
 
 ## Unreleased
 
+- An exposure approval now also covers each provider, each route, the request size limit and every
+  setting of an agent (its tools, policy, grant, limits and context sources), and the approval
+  prompt lists agents and what is covered. An approval made before this change is refused as not
+  valid, so approve again. A revoked approval cannot be put back from a copy of its file.
 - `sanvaya check` now gives the line of a bad key and, for a misspelt key, a suggestion such as
   `did you mean 'routes'?`. No value from the file is shown.
 - Provider error text hides the provider key when it is URL-encoded, JSON-escaped or in base64,

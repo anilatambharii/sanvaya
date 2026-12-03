@@ -3,11 +3,18 @@
 import hashlib
 import json
 import socket
+from typing import Any
 
 from sanvaya.config.base import StrictModel
 from sanvaya.config.models import TlsMode
 from sanvaya.config.network import is_loopback_host
 from sanvaya.config.settings import Settings
+
+
+def digest_of(value: Any) -> str:
+    """A hash of settings that are too many to list, so that any change to them shows."""
+    text = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 class ExposedKey(StrictModel):
@@ -24,6 +31,8 @@ class ExposedAgent(StrictModel):
     route: str
     verifier_route: str | None
     capabilities: tuple[str, ...]
+    # Everything else about the agent: its tools, policy, grant, limits and context sources.
+    config_sha256: str
 
 
 class Surface(StrictModel):
@@ -36,6 +45,11 @@ class Surface(StrictModel):
     certificate_sha256: str | None
     client_keys: tuple[ExposedKey, ...]
     agents: tuple[ExposedAgent, ...]
+    # Hashes of the settings that decide what a caller can do and where requests go: the
+    # request size limit and tool state settings, each provider, and each route.
+    server_limits_sha256: str
+    providers_sha256: str
+    routes_sha256: str
 
     @property
     def fingerprint(self) -> str:
@@ -77,6 +91,18 @@ def surface_of(settings: Settings) -> Surface:
         port=server.port,
         tls_mode=server.tls.mode.value,
         certificate_sha256=settings.certificate_sha256,
+        server_limits_sha256=digest_of(
+            server.model_dump(mode="json", exclude={"host", "port", "tls"})
+        ),
+        providers_sha256=digest_of(
+            {
+                name: provider.model_dump(mode="json")
+                for name, provider in settings.config.providers.items()
+            }
+        ),
+        routes_sha256=digest_of(
+            [route.model_dump(mode="json") for route in settings.config.routes]
+        ),
         client_keys=tuple(sorted(keys, key=lambda key: key.name)),
         agents=tuple(
             sorted(
@@ -86,6 +112,7 @@ def surface_of(settings: Settings) -> Surface:
                         route=agent.route,
                         verifier_route=agent.verifier_route,
                         capabilities=tuple(sorted(agent.capabilities)),
+                        config_sha256=digest_of(agent.model_dump(mode="json")),
                     )
                     for agent in settings.config.agents
                 ),
