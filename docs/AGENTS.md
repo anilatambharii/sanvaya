@@ -87,7 +87,9 @@ agents:
 | `planner_max_tokens` | `1024` | The answer size asked of the model for each step |
 
 `client_keys[].agents` names the agents a key may run. **A key with no list may run none.** This is
-the reverse of `routes`, because a tool can change things. A server with no client keys, which
+the reverse of `routes`, because a tool can change things. **A key's `routes` limit its agents too:**
+a key may run an agent only if it may also use the agent's `route` and `verifier_route`. Otherwise
+the agent looks as if it does not exist. A server with no client keys, which
 only listens on this machine, lets any local program run any agent. Agent runs of such a server
 belong to a team named `no-team`, so `no-team` cannot be a team name.
 
@@ -204,7 +206,8 @@ be tried afresh, the agent plans a new one with a new id.
 Each step the loop builds a prompt: a fixed instruction, your goal, and, as outside text, what the
 tools returned and what `context_sources` supply. Every outside item has an origin and a date.
 **An item dated after `as_of` is left out** and noted in the audit log, so a run as of an earlier
-date does not see later facts.
+date does not see later facts. `as_of` decides only what the model is shown. **The policy always
+sees the server's clock,** so a caller cannot use `as_of` to step around a rule about the date.
 
 ## Budgets and limits
 

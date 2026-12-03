@@ -14,6 +14,16 @@ class ExposedKey(StrictModel):
     name: str
     team: str
     routes: tuple[str, ...]  # every route the key can use, spelled out
+    agents: tuple[str, ...]  # every agent the key can run
+
+
+class ExposedAgent(StrictModel):
+    """What an agent can reach: its routes and what it may be granted."""
+
+    name: str
+    route: str
+    verifier_route: str | None
+    capabilities: tuple[str, ...]
 
 
 class Surface(StrictModel):
@@ -25,6 +35,7 @@ class Surface(StrictModel):
     tls_mode: str
     certificate_sha256: str | None
     client_keys: tuple[ExposedKey, ...]
+    agents: tuple[ExposedAgent, ...]
 
     @property
     def fingerprint(self) -> str:
@@ -56,6 +67,7 @@ def surface_of(settings: Settings) -> Surface:
             name=key.name,
             team=key.team,
             routes=tuple(sorted(every_route if key.routes is None else key.routes)),
+            agents=tuple(sorted(key.agents)),
         )
         for key in settings.client_keys
     )
@@ -66,4 +78,18 @@ def surface_of(settings: Settings) -> Surface:
         tls_mode=server.tls.mode.value,
         certificate_sha256=settings.certificate_sha256,
         client_keys=tuple(sorted(keys, key=lambda key: key.name)),
+        agents=tuple(
+            sorted(
+                (
+                    ExposedAgent(
+                        name=agent.name,
+                        route=agent.route,
+                        verifier_route=agent.verifier_route,
+                        capabilities=tuple(sorted(agent.capabilities)),
+                    )
+                    for agent in settings.config.agents
+                ),
+                key=lambda agent: agent.name,
+            )
+        ),
     )

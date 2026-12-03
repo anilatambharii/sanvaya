@@ -1,7 +1,7 @@
 # Configuration
 
 Sanvaya reads one file, `sanvaya.yaml`. Start from [the example](../examples/sanvaya.yaml). The
-file describes shape and types in [a JSON Schema](../schemas/sanvaya_config.v0.json). Rules that
+file describes shape and types in [a JSON Schema](https://github.com/anilatambharii/sanvaya/blob/main/schemas/sanvaya_config.v0.json). Rules that
 involve several fields are checked only by `sanvaya check`.
 
 This page covers what is built. [Agent runs](AGENTS.md) have their own settings, under `agents`.
@@ -104,8 +104,9 @@ An approval covers:
 - the machine name
 - `host`, `port` and `tls.mode`
 - the certificate file, in `builtin` mode
-- each client key's name, team and the routes it may use. Adding a route changes this for a key
-  that may use every route
+- each client key's name, team, the routes it may use and the agents it may run. Adding a route
+  changes this for a key that may use every route
+- each agent's name, route, verifier route and capabilities
 
 If any of these changes, run `approve` again. It does **not** cover provider settings, route targets
 or the value of a client key.
@@ -160,9 +161,10 @@ and programs on the same machine can still use it.
 
 ## `providers`
 
-A mapping of your own names to providers. **No adapter has been tested against a live
-provider.** They are tested against simulated ones, built from each provider's documentation and,
-for Gemini's request shapes, its official Python SDK.
+A mapping of your own names to providers. **Only the Anthropic adapter has been tried against a
+live provider,** briefly (see [live tests](LIVE_TESTS.md)). The others are tested against simulated
+ones, built from each provider's documentation and, for Gemini's request shapes, its official
+Python SDK.
 
 | Setting | Meaning |
 |---|---|
@@ -270,7 +272,8 @@ and answers Sanvaya cannot read. That holds for a fallback target too.
 
 Each failed attempt is written to the server's standard error with the route, provider, model,
 error code, status and duration. It never includes prompts, answers or keys. Traces and Agent
-Passports that record attempts are **planned** (milestone M5).
+Passports record the attempts too, as [telemetry](#telemetry) and [Agent Passport](PASSPORT.md)
+describe.
 
 ## `store`
 

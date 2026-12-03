@@ -510,6 +510,17 @@ All six must be done before v0.1 is announced. None is done yet.
 | L5 | Security basics | `docs/THREAT_MODEL.md` is complete; a review by someone other than the author is done and serious findings are fixed; `SECURITY.md` gives a private way to report vulnerabilities that has been checked | A reviewer, and turning on private vulnerability reporting |
 | L6 | Honest labelling | The README and release notes say alpha and list what is untested, unsupported or planned | |
 
+**Status of the gates (2026-12-02). None is met.** This is what exists, and what is still needed.
+
+| # | What exists now | What is still needed |
+|---|---|---|
+| L1 | Anthropic: 14 live checks passed (Haiku 5.5, Sonnet 5.5). Everything else uses simulated providers | Live tests of OpenAI, OpenAI-compatible servers and Gemini; rate limits, retries, fallback and failing streams against a live service |
+| L2 | The docs name only the OpenAI Python SDK 3.60.0, tried against simulated providers. No app or IDE is named | Real apps and IDEs tried, if the docs are to name any |
+| L3 | A fresh AI agent followed the README from a wheel and found gaps, which are fixed. **This is a stand-in, not a person** | A person who did not build Sanvaya, on a clean machine |
+| L4 | The name was free on PyPI on 2026-12-02. The wheel builds and passes `twine check`. The workflow is written and has never run | The PyPI trusted publisher, the `pypi` environment, and a go-ahead |
+| L5 | `SECURITY.md`. A fresh AI agent reviewed the code and found four problems and one more, all fixed with tests. **This is not an independent human review** | A human reviewer, and private vulnerability reporting turned on and tested |
+| L6 | README, release notes and `docs/LIVE_TESTS.md` say alpha and list what is untested, unsupported or planned | A check of the README and notes again just before release |
+
 **L1 note (2026-12-02).** Anthropic passed 14 live checks with Claude Haiku 5.5 and Sonnet 5.5, with
 the script `tests/live/anthropic_live.py`. They are recorded in [docs/LIVE_TESTS.md](docs/LIVE_TESTS.md),
 with what was not tried. **L1 is still open:** OpenAI, OpenAI-compatible servers and Gemini are

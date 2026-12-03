@@ -5,6 +5,7 @@ approvals are the ones of that revision, and what the run knew and how far it go
 end. Earlier revisions are kept. Replaying a run, which reads the checkpoints, covers all of it.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -50,6 +51,8 @@ from sanvaya.store import Caller, PassportRow
 
 UNFINISHED = "unfinished"
 MAX_DETAIL = 200
+# A tool name or call id comes from the model, so it is cut and scrubbed before it is recorded.
+MAX_NAME_LENGTH = 128
 REPLAY_MEANS = (
     "A replay runs the recorded plans, verdicts and tool results through a fresh loop. No "
     "model is asked, no tool runs and no policy is checked. It shows that the loop gives the "
@@ -187,11 +190,12 @@ def _knew(facts: Facts) -> Knew:
     items: dict[str, ContextItem] = dict(recorder.offered)
     for item in () if state is None else state.observations:
         items.setdefault(item.item_id, item)
+    scrub = facts.scrubber.text
     sources = []
     for item_id, item in items.items():
-        sources.append(_source(item, "offered"))
+        sources.append(_source(item, "offered", scrub))
         if item_id in sent:
-            sources.append(_source(item, "sent"))
+            sources.append(_source(item, "sent", scrub))
     return Knew(
         as_of=facts.as_of.isoformat(),
         context_sources=sources,
@@ -212,9 +216,9 @@ def _knew(facts: Facts) -> Knew:
     )
 
 
-def _source(item: ContextItem, use: Any) -> ContextSource:
+def _source(item: ContextItem, use: Any, scrub: Callable[[str], str]) -> ContextSource:
     return ContextSource(
-        origin=item.provenance.origin,
+        origin=scrub(item.provenance.origin),
         trust=item.trust.value,
         published_at=NA if item.published_at is None else item.published_at.isoformat(),
         sha256=item.content_sha256,
@@ -275,6 +279,7 @@ def _identity(facts: Facts, role: str) -> ModelIdentity | NotApplicable:
 
 def _replay(facts: Facts) -> Replay:
     recorder = facts.recorder
+    scrub = facts.scrubber.text
     ending = facts.ending
     outputs: list[Recorded] = [tool.output for tool in recorder.tools if tool.output is not None]
     if ending is not None and ending.answer_sha256 is not None:
@@ -310,8 +315,8 @@ def _replay(facts: Facts) -> Replay:
         ],
         policy_decisions=[
             {
-                "tool": tool.tool,
-                "call_id": tool.call_id,
+                "tool": scrub(tool.tool[:MAX_NAME_LENGTH]),
+                "call_id": scrub(tool.call_id[:MAX_NAME_LENGTH]),
                 "status": tool.status,
                 "error_code": tool.error_code,
                 "args_sha256": tool.args_sha256,

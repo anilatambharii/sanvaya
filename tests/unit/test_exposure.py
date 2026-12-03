@@ -169,6 +169,52 @@ def test_a_change_voids_the_approval(
     assert verdict.problem == f"these changed since the approval: {named}"
 
 
+def _agent(**changes: Any) -> dict[str, Any]:
+    from agents import EXAMPLE  # noqa: PLC0415
+
+    return {
+        "name": "refunds",
+        "route": "fast",
+        "tools": f"{EXAMPLE / 'tools.py'}:build_tools",
+        "capabilities": ["orders:read"],
+        "policy": {
+            "pack": str(EXAMPLE / "policy"),
+            "query": "data.sanvaya_example.refunds.decision",
+            "limits": {},
+        },
+        **changes,
+    }
+
+
+@pytest.mark.parametrize(
+    ("change", "named"),
+    [
+        ({"client_keys": [client_key_entry()]}, "client_keys"),
+        ({"agents": [_agent(capabilities=["orders:read", "refunds:paper_issue"])]}, "agents"),
+        ({"agents": [_agent(route="smart")]}, "agents"),
+        ({"agents": [_agent(verifier_route="smart")]}, "agents"),
+    ],
+)
+def test_what_a_key_or_an_agent_can_reach_voids_the_approval(
+    change: dict[str, Any],
+    named: str,
+    write_config: WriteConfig,
+    state_dir: Path,
+    tmp_path: Path,
+) -> None:
+    store_config = {"store": {"sqlite_path": str(tmp_path / "s.db")}}
+    base = {
+        **store_config,
+        "client_keys": [client_key_entry(agents=["refunds"])],
+        "agents": [_agent()],
+    }
+    store = store_for(state_dir, tmp_path)
+    grant(store, surface_of(exposed(write_config, **base)))
+    changed = {**base, **change}
+    verdict = store.check(surface_of(exposed(write_config, **changed)), NOW)
+    assert verdict.problem is not None and named in verdict.problem
+
+
 @pytest.mark.parametrize("field", ["machine", "certificate_sha256", "tls_mode"])
 def test_other_parts_are_covered_too(
     field: str, write_config: WriteConfig, state_dir: Path, tmp_path: Path
