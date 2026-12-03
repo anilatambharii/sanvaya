@@ -510,14 +510,14 @@ All six must be done before v0.1 is announced. None is done yet.
 | L5 | Security basics | `docs/THREAT_MODEL.md` is complete; a review by someone other than the author is done and serious findings are fixed; `SECURITY.md` gives a private way to report vulnerabilities that has been checked | A reviewer, and turning on private vulnerability reporting |
 | L6 | Honest labelling | The README and release notes say alpha and list what is untested, unsupported or planned | |
 
-**Status of the gates (2026-12-02). None is met.** This is what exists, and what is still needed.
+**Status of the gates (2026-12-03). L4 is met. The others are not.** This is what exists, and what is still needed.
 
 | # | What exists now | What is still needed |
 |---|---|---|
 | L1 | Anthropic: 14 live checks passed (Haiku 5.5, Sonnet 5.5). Everything else uses simulated providers | Live tests of OpenAI, OpenAI-compatible servers and Gemini; rate limits, retries, fallback and failing streams against a live service |
 | L2 | The docs name only the OpenAI Python SDK 3.60.0, tried against simulated providers. No app or IDE is named | Real apps and IDEs tried, if the docs are to name any |
 | L3 | On 2026-12-02 the project owner followed the README on a fresh clone (Windows, Python 3.13) and read the docs. Startup, both endpoints, the broken-config message, the localhost-only bind and the full test run (1050 passed, 3 skipped, about 10 minutes) all worked. It found four gaps, fixed in #11: Ctrl+C printed a traceback, the README lacked the Windows `curl.exe` note and the bind check, and it did not say the tests need `openssl`. Still open: `check` errors have no line number or did-you-mean hint. The owner reported no problems with the docs. Before that, a fresh AI agent did a similar read from a wheel. **Neither run was independent: the owner follows the project closely, and was on the same machine type** | One person who has not followed the project, on their own machine |
-| L4 | The name was free on PyPI on 2026-12-02. The wheel builds and passes `twine check`. A manual run of the publish workflow on 2026-12-02 built, checked, smoke-tested and wrote the SBOM; the upload and verify jobs were skipped as designed and have never run | The PyPI trusted publisher, the `pypi` environment, and a go-ahead |
+| L4 | `sanvaya 0.1.0a1` was published to PyPI on 2026-12-03 by trusted publishing, from the tag `v0.1.0a1`, with no token stored anywhere. A person approved the `pypi` environment. The first attempt failed at Sigstore's Rekor log with a 502, before any upload, and a re-run succeeded. The `verify` job installed it from PyPI in a clean environment. The tag is unsigned (no signing key was set up) | Nothing for L4. A signed tag next time, if a signing key is set up |
 | L5 | `SECURITY.md`. A fresh AI agent reviewed the code and found four problems and one more, all fixed with tests. **This is not an independent human review** | A human reviewer, and private vulnerability reporting turned on and tested |
 | L6 | README, release notes and `docs/LIVE_TESTS.md` say alpha and list what is untested, unsupported or planned | A check of the README and notes again just before release |
 

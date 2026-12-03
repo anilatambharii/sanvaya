@@ -60,6 +60,13 @@ No token is stored anywhere. PyPI trusts the workflow by its identity.
 A manual run of `Publish` from the Actions tab builds and checks only. It publishes nothing, so it
 is safe to try before a release.
 
+## If the upload fails
+
+The first release, `0.1.0a1`, failed once because Sigstore's Rekor log answered 502 while the
+action signed the attestation. That is before any upload, so nothing reached PyPI. Check that the
+package is not on the index, wait, and use *Re-run failed jobs*. It asks for your approval again.
+Do not turn attestations off to get past an outage without deciding that on purpose.
+
 ## The SBOM
 
 `sanvaya-sbom.cdx.json` lists the locked runtime dependencies in the CycloneDX 1.5 format. `uv`
