@@ -2,6 +2,14 @@
 
 Sanvaya is alpha. Changes can break between 0.x releases.
 
+## Unreleased
+
+- `sanvaya check` now gives the line of a bad key and, for a misspelt key, a suggestion such as
+  `did you mean 'routes'?`. No value from the file is shown.
+- Provider error text hides the provider key when it is URL-encoded, JSON-escaped or in base64,
+  and hides any run of 12 or more of its characters (T17).
+- `sanvaya up` stops quietly on Ctrl+C.
+
 ## 0.1.0a1 - 2026-12-03 (pre-release)
 
 This is the first pre-release, published to PyPI by trusted publishing. It is alpha: only Anthropic was tried against a live provider, and no independent person has reviewed the code. The tag is unsigned.
