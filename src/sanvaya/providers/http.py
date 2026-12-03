@@ -1,9 +1,12 @@
 """Outbound HTTP shared by adapters: strict TLS, no redirects, safe errors."""
 
+import base64
+import json
 import ssl
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 from pydantic import SecretStr
@@ -18,8 +21,43 @@ ANSWER_TIMEOUT = httpx.Timeout(None, connect=CONNECT_TIMEOUT)
 # A stream that sends nothing at all for this long is taken to be dead.
 STREAM_TIMEOUT = httpx.Timeout(None, connect=CONNECT_TIMEOUT, read=600.0)
 MAX_UPSTREAM_MESSAGE = 2000
+# A run of this many characters of a key, found in an error message, is taken as a copy of it.
+PARTIAL_KEY_RUN = 12
 # No connection was made, so the provider never saw the request.
 _NEVER_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+
+
+def hide_key(message: str, key: str) -> str:
+    """Replace the key, and its common encodings, in ``message``. Also hide any long run of it.
+
+    A provider that echoes a key back may quote it, URL-encode it, escape it for JSON, put it in
+    base64, or cut it short. A copy that is changed in any other way is not found.
+    """
+    if not key:
+        return message
+    forms = {
+        key,
+        quote(key, safe=""),
+        json.dumps(key)[1:-1],
+        base64.b64encode(key.encode()).decode(),
+        base64.urlsafe_b64encode(key.encode()).decode(),
+    }
+    for form in sorted(forms, key=len, reverse=True):
+        message = message.replace(form, "[provider key]")
+    if len(key) < PARTIAL_KEY_RUN:
+        return message
+    runs = {key[i : i + PARTIAL_KEY_RUN] for i in range(len(key) - PARTIAL_KEY_RUN + 1)}
+    hidden = [False] * len(message)
+    for start in range(len(message) - PARTIAL_KEY_RUN + 1):
+        if message[start : start + PARTIAL_KEY_RUN] in runs:
+            hidden[start : start + PARTIAL_KEY_RUN] = [True] * PARTIAL_KEY_RUN
+    pieces: list[str] = []
+    for index, char in enumerate(message):
+        if not hidden[index]:
+            pieces.append(char)
+        elif index == 0 or not hidden[index - 1]:
+            pieces.append("[part of the provider key]")
+    return "".join(pieces)
 
 
 def new_client(
@@ -157,5 +195,5 @@ class UpstreamHttp:
         if not isinstance(message, str):
             return fallback
         if self._secret is not None:
-            message = message.replace(self._secret.get_secret_value(), "[provider key]")
+            message = hide_key(message, self._secret.get_secret_value())
         return message[:MAX_UPSTREAM_MESSAGE]
