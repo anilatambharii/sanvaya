@@ -2,7 +2,32 @@
 
 Sanvaya is alpha. Changes can break between 0.x releases.
 
-## Unreleased
+## 0.1.0a2 - 2026-12-03 (pre-release)
+
+Fixes from a second review by five AI agents, and from a clean-environment run by the project
+owner. **This is still not a review by someone other than the author**, and only Anthropic has been
+tried against a live provider. See [the threat model](docs/THREAT_MODEL.md) for what was found, what
+was fixed and what is not.
+
+Upgrading: an exposure approval made with `0.1.0a1` is refused as not valid. Run
+`sanvaya expose approve` again.
+
+Security and correctness:
+
+- A provider's `Retry-After` is passed to the client only if it is a number of seconds or a date.
+- A number such as `1e999` in a request gets a 400 and no spend, not a 500 that was charged as a call.
+- `max_tokens`, `max_completion_tokens` and `n` must be whole numbers. A float or string was
+  forwarded, but counted by the budget hold as the default.
+- `check` refuses a `base_url` with spaces, control characters or a `..` segment.
+- A client that leaves mid-request is not logged as a server error, and a path with a trailing
+  slash is no longer redirected to the `Host` header.
+- `passport verify` checks the team, route, start time and stop reason against the sealed record,
+  and a hostile stored record no longer crashes `show` or `verify`. `passport replay` compares each
+  tool call's argument hash and the answer hash with the Passport.
+- The refunds example policy adds up an order's refunds, so many small refunds cannot get around
+  its limits.
+
+Also in this version:
 
 - An exposure approval now also covers each provider, each route, the request size limit and every
   setting of an agent (its tools, policy, grant, limits and context sources), and the approval
