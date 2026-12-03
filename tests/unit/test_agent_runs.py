@@ -103,7 +103,10 @@ def test_a_refund_above_the_largest_is_refused_and_the_agent_goes_on(agents: Mak
         "DENIED",
         "policy_denied",
     )
-    assert refused["reasons"] == ["the refund is above the largest that may be issued"]
+    assert refused["reasons"] == [
+        "the refund is above the largest that may be issued",
+        "the refunds for this order would be more than its total",
+    ]
     outputs = gateway.passport(run["id"])["replay"]["outputs"]
     assert all(not o["name"].startswith("tool:issue_refund") for o in outputs)
 
@@ -844,3 +847,51 @@ def test_a_key_in_a_tool_name_or_call_id_is_removed_from_the_passport(agents: Ma
     gateway = agents(echoed, say("That tool does not exist."))
     run = gateway.start().json()
     assert PROVIDER_KEY not in gateway.row(run["id"]).body
+
+
+def _many_refunds(order: str, amount: float, count: int) -> dict[str, Any]:
+    answer = tool_call("issue_refund", {"order_id": order, "amount": amount, "refund_id": "r0"})
+    calls = [
+        {
+            "id": f"call_r{n}",
+            "type": "function",
+            "function": {
+                "name": "issue_refund",
+                "arguments": json.dumps(
+                    {"order_id": order, "amount": amount, "refund_id": f"r{n}"}
+                ),
+            },
+        }
+        for n in range(count)
+    ]
+    answer["choices"][0]["message"]["tool_calls"] = calls
+    return answer
+
+
+def _paper_refunds() -> list[dict[str, object]]:
+    import sys  # noqa: PLC0415
+
+    return [
+        refund
+        for name, module in sys.modules.items()
+        if name.startswith("sanvaya_agent_")
+        for refund in getattr(module, "PAPER_REFUNDS", [])
+    ]
+
+
+def test_refunds_that_add_up_to_more_than_the_order_are_not_issued(agents: Make) -> None:
+    # Twenty refunds of 50 against an order of 40. Each would pass if judged alone.
+    gateway = agents(lookup("A-1001"), _many_refunds("A-1001", 50, 20), say("done"))
+    run = gateway.start().json()
+    assert run["status"] != "failed", run
+    assert sum(float(str(r["amount"])) for r in _paper_refunds()) == 0
+
+
+def test_small_refunds_that_add_up_past_the_limit_ask_a_person(agents: Make) -> None:
+    # Order A-1002 is 180. Each refund of 50 is within the automatic limit of 50, but the second
+    # brings the order to 100, which is above it, so a person must decide.
+    gateway = agents(lookup(), _many_refunds("A-1002", 50, 3), say("done"))
+    run = gateway.start().json()
+    paid = sum(float(str(r["amount"])) for r in _paper_refunds())
+    assert paid <= 50, paid
+    assert run["stop_reason"] == "approval_pending", run

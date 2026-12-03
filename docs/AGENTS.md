@@ -257,7 +257,7 @@ checkpoint, and the Passport marks that with `truncated`.
 
 [examples/agents/refunds](../examples/agents/refunds/README.md) is a small agent with a tool that
 looks up an order and a tool that issues a refund, and a policy that lets small refunds go ahead,
-asks a person about larger ones and refuses the largest. Its tools touch nothing real.
+asks a person about larger ones and refuses the largest. It adds up what an order has already been refunded, so that many small refunds cannot get around the limits. Its tools touch nothing real.
 
 ## Limits
 
@@ -266,8 +266,13 @@ asks a person about larger ones and refuses the largest. Its tools touch nothing
   `max_completion_tokens` instead, which is not handled.
 - A run ends when its call ends. Long runs hold a connection open. Background runs are planned.
 - One server process only. Run state and approvals are files on one machine.
-- A tool whose result is unknown after a crash waits for a person. Sanvaya has no command to
-  settle it yet.
+- A tool whose result is unknown after a crash waits for a person, who settles it with
+  `sanvaya reconcile settle`.
+- A tool gets only its validated arguments. It is not told the team or the key. If your tools hold
+  data for more than one team, they must keep it apart themselves.
+- A policy judges one call at a time unless you give it more. Any limit that is meant to cover a
+  run or an order, not one call, needs the running total in the facts that the tool gives the
+  policy, as the refunds example does.
 - The policy is only as good as the Rego you write. An empty `limits` makes the example refuse
   every refund, which is the point.
 - The checks of a grant, a policy and an approval cover tools that run through the gate. Nothing

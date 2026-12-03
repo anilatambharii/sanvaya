@@ -11,13 +11,15 @@
 #
 # Input, built by Keelgate and never by the model:
 #   input.action    {tool, side_effect, capability, args}
-#   input.resource  {order_id, amount}, from the validated arguments of the tool
+#   input.resource  {order_id, amount, already_refunded, order_total}, from the validated
+#                   arguments of the tool and the refunds made so far. The limits apply to the
+#                   amount of this refund plus what was already refunded for the order
 #   input.context   {as_of, execution_mode, limits}: as_of is the server's clock, and the rest
 #                   come from the settings of the agent
 
 # METADATA
 # title: refunds
-# description: Small refunds go ahead, larger ones wait for a person, the largest are refused.
+# description: Small refunds go ahead, larger ones wait for a person, the largest are refused. The amounts are totals for the order, so splitting a refund does not get around the limits.
 package sanvaya_example.refunds
 
 import rego.v1
@@ -44,7 +46,7 @@ decision := {
 	"approval_tier": "ONE_CLICK",
 } if {
 	count(deny) == 0
-	input.resource.amount > input.context.limits.auto_refund_limit
+	total_after > input.context.limits.auto_refund_limit
 }
 
 decision := {
@@ -53,7 +55,7 @@ decision := {
 	"approval_tier": null,
 } if {
 	count(deny) == 0
-	input.resource.amount <= input.context.limits.auto_refund_limit
+	total_after <= input.context.limits.auto_refund_limit
 }
 
 # The only action this pack understands.
@@ -72,6 +74,26 @@ limits_ok if {
 	limits.max_refund >= limits.auto_refund_limit
 }
 
+# What this order has been refunded, with this refund. A fact that is left out counts as none.
+already := object.get(input.resource, "already_refunded", 0)
+
+total_after := input.resource.amount + already
+
+already_ok if {
+	is_number(already)
+	already >= 0
+}
+
+# The order's total is optional. If it is given, the refunds may not add up to more than it.
+order_total := object.get(input.resource, "order_total", null)
+
+within_order if order_total == null
+
+within_order if {
+	is_number(order_total)
+	total_after <= order_total
+}
+
 amount_ok if {
 	is_number(input.resource.amount)
 	input.resource.amount > 0
@@ -85,8 +107,17 @@ deny contains "the refund limits are missing or malformed" if not limits_ok
 
 deny contains "the amount must be a positive number" if not amount_ok
 
+deny contains "the refunds already made are not a valid amount" if not already_ok
+
+deny contains "the refunds for this order would be more than its total" if {
+	amount_ok
+	already_ok
+	not within_order
+}
+
 deny contains "the refund is above the largest that may be issued" if {
 	limits_ok
 	amount_ok
-	input.resource.amount > input.context.limits.max_refund
+	already_ok
+	total_after > input.context.limits.max_refund
 }

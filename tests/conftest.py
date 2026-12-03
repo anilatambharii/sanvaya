@@ -3,6 +3,7 @@
 import shutil
 import socket
 import subprocess
+import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -96,3 +97,17 @@ def free_port() -> int:
         sock.bind(("127.0.0.1", 0))
         port: int = sock.getsockname()[1]
     return port
+
+
+@pytest.fixture(autouse=True)
+def no_refunds_carry_over() -> Iterator[None]:
+    """The refunds example keeps its paper refunds in a list that lives as long as the module.
+
+    The example's policy adds them up for an order, so one test's refunds must not count in
+    the next test.
+    """
+    yield
+    for name, module in list(sys.modules.items()):
+        refunds = getattr(module, "PAPER_REFUNDS", None)
+        if name.startswith("sanvaya_agent_") and isinstance(refunds, list):
+            refunds.clear()

@@ -105,8 +105,14 @@ sanvaya passport replay <run-id> --config sanvaya.yaml  # an agent run, from its
 
 `show` and `verify` take `--revision N` for a run that was resumed. The default is the newest.
 
+`verify` also checks the team, route, start time and stop reason that `list` shows against the
+sealed record, because those columns are stored beside it. `replay` compares each tool call's
+argument hash and the answer hash with the newest Passport. **The checkpoints that `replay` reads
+are not sealed**, so `verify` does not cover them, and `replay` is only as good as that
+comparison.
+
 These read the files directly and need no keys. Anyone who can read the database can read every
-team's Passports. There is no HTTP endpoint for Passports today.
+team's Passports. A key can also read the Passport of its own team's run at `GET /v1/agent-runs/{id}/passport`.
 
 ## Agent runs
 
