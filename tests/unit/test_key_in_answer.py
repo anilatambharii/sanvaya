@@ -13,7 +13,7 @@ from sanvaya.providers.errors import ProviderError
 from sanvaya.providers.http import MAX_UPSTREAM_MESSAGE, KeyWatch, UpstreamHttp
 from sanvaya.providers.sse import SseError, event_data
 
-KEY = "fake-provider-key-0123456789abcdefghijklmnop"
+KEY = "fake-provider-key-0123456789abcdefghijklmnop"  # pragma: allowlist secret
 
 
 def upstream_for(
