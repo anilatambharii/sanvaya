@@ -1,7 +1,7 @@
 # Releasing
 
-Nothing is released yet. v0.1.0 is not tagged and Sanvaya is not on PyPI. A release is a decision
-by the maintainer, never an automatic step.
+Alpha pre-releases `0.1.0a1`, `0.1.0a2` and `0.1.0a3` are on PyPI. `v0.1.0` is not tagged. A release
+is a decision by the maintainer, never an automatic step.
 
 ## When to tag v0.1.0
 
