@@ -13,7 +13,7 @@ from typing import Self
 from pydantic import ValidationError
 
 from sanvaya._brand import SLUG
-from sanvaya.config.files import is_inside_repository, is_writable_by_others
+from sanvaya.config.files import is_inside_repository, is_writable_by_others, owned_by_someone_else
 from sanvaya.exposure.approval import Approval
 from sanvaya.exposure.errors import ExposureError
 from sanvaya.exposure.surface import Surface
@@ -84,6 +84,8 @@ class ApprovalStore:
                 raise ExposureError("there is no approval")
             if is_writable_by_others(self.path) or is_writable_by_others(self.path.parent):
                 raise ExposureError("other users can change the approval file or its directory")
+            if owned_by_someone_else(self.path) or owned_by_someone_else(self.path.parent):
+                raise ExposureError("the approval file or its directory belongs to another user")
             approval = Approval.model_validate_json(self.path.read_bytes())
             if approval.approval_id in self._revoked_ids():
                 raise ExposureError("this approval was revoked")
@@ -92,6 +94,12 @@ class ApprovalStore:
             raise ExposureError(
                 f"the approval file cannot be read or is not valid: {self.path}"
             ) from exc
+
+    def _parse_for_revocation(self) -> Approval | None:
+        try:
+            return Approval.model_validate_json(self.path.read_bytes())
+        except (OSError, ValidationError):
+            return None
 
     def _revoked_ids(self) -> frozenset[str]:
         """Ids that were revoked. A copy of an approval file put back does not revive one."""
@@ -118,7 +126,9 @@ class ApprovalStore:
         if not self.path.is_file():
             return False
         try:
-            current = self.current()
+            # Read without the checks of `current`: an approval that others could change is
+            # refused when read, but it must still be revoked by id.
+            current = self._parse_for_revocation()
             # Removed before anything is written: failing to log must never keep an approval
             # alive.
             self.path.unlink()

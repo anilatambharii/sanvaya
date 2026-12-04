@@ -8,9 +8,11 @@ ever. These limits close such a connection with a ``408``.
   request) until the headers are complete.
 - The **body limit** runs from the end of the headers until the whole body has arrived.
 
-Neither limits a response, a stream that is being sent, or a connection that is idle between
+The **connection limit** refuses a connection beyond `max_connections` with a `503`.
+
+None of these limits a response, a stream that is being sent, or a connection that is idle between
 requests: Uvicorn's own keep-alive timeout does the last. A client that does not read its response
-and the number of connections are not limited here.
+is not limited here.
 """
 
 import asyncio
@@ -24,6 +26,9 @@ _TIMEOUT_RESPONSE = (
     b"connection: close\r\n"
     b"content-length: %d\r\n\r\n%s"
 )
+_BUSY_RESPONSE = (
+    b"HTTP/1.1 503 Service Unavailable\r\nconnection: close\r\ncontent-length: 0\r\n\r\n"
+)
 _TIMEOUT_BODY = (
     b'{"error":{"message":"The request was not received in time.",'
     b'"type":"invalid_request_error","code":"request_timeout"}}'
@@ -35,6 +40,7 @@ class TimedProtocol(H11Protocol):
 
     header_timeout: float = 20.0
     body_timeout: float = 120.0
+    max_connections: int = 1000
 
     def __init__(self, *args: object, **kwargs: object) -> None:
         super().__init__(*args, **kwargs)  # type: ignore[arg-type]
@@ -43,6 +49,10 @@ class TimedProtocol(H11Protocol):
 
     def connection_made(self, transport: asyncio.Transport) -> None:  # type: ignore[override]
         super().connection_made(transport)
+        if len(self.connections) > self.max_connections:
+            transport.write(_BUSY_RESPONSE)
+            transport.close()
+            return
         self._arm_header_timer()
 
     def connection_lost(self, exc: Exception | None) -> None:
@@ -95,10 +105,16 @@ class TimedProtocol(H11Protocol):
         self.transport.close()
 
 
-def protocol_with(header_seconds: float, body_seconds: float) -> type[TimedProtocol]:
+def protocol_with(
+    header_seconds: float, body_seconds: float, max_connections: int = 1000
+) -> type[TimedProtocol]:
     """A protocol class with these limits, in the form Uvicorn's ``http`` setting takes."""
     return type(
         "TimedProtocol",
         (TimedProtocol,),
-        {"header_timeout": float(header_seconds), "body_timeout": float(body_seconds)},
+        {
+            "header_timeout": float(header_seconds),
+            "body_timeout": float(body_seconds),
+            "max_connections": max_connections,
+        },
     )

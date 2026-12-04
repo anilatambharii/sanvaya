@@ -82,7 +82,11 @@ def build_server(settings: Settings, approvals: ApprovalStore | None = None) -> 
             proxy_headers=False,  # no forwarded header is trusted
             server_header=False,
             ws="none",
-            http=protocol_with(server.header_timeout_seconds, server.body_timeout_seconds),
+            http=protocol_with(
+                server.header_timeout_seconds,
+                server.body_timeout_seconds,
+                server.max_connections,
+            ),
             timeout_graceful_shutdown=None if exposure is None else SHUTDOWN_GRACE_SECONDS,
         ),
         exposure,

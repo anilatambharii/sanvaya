@@ -1,6 +1,6 @@
 # Architecture
 
-This page describes what is built, as of milestone M7. For what is planned, see
+This page describes what is built, as of milestone M7 and the later fixes in the changelog. For what is planned, see
 [PLAN.md](../PLAN.md). Where this page and the code disagree, the code is right, and please open an
 issue.
 
@@ -13,7 +13,7 @@ tool gate, policy, approvals, grants and replay.
 | Part | Folder | What it does |
 |---|---|---|
 | Configuration | `config/` | Reads `sanvaya.yaml`, finds secrets without printing them, and refuses unknown settings |
-| Gateway | `gateway/` | The HTTP server: `/healthz`, `/v1/models`, chat completions, embeddings and agent runs. Checks client keys |
+| Gateway | `gateway/` | The HTTP server: `/healthz`, `/v1/models`, chat completions, embeddings and agent runs. Checks client keys. Cuts off a request that arrives too slowly and caps open connections (`timeouts.py`) |
 | Exposure | `exposure/` | Keeps the server on this machine unless a person approves otherwise, in a terminal |
 | Providers | `providers/` | Adapters for OpenAI, OpenAI-compatible servers, Anthropic and Gemini |
 | Routing | `routing/` | Model aliases, ordered fallback, retries, time limits |

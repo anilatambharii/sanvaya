@@ -15,6 +15,7 @@ from pydantic import SecretStr
 from sanvaya import __version__
 from sanvaya._brand import SLUG
 from sanvaya.providers.errors import ProviderError, bad_answer, timed_out
+from sanvaya.providers.sse import SseError
 
 # How long a whole attempt may take is set per route and enforced by routing.
 CONNECT_TIMEOUT = 10.0
@@ -50,6 +51,31 @@ def clean_retry_after(value: str | None) -> str | None:
     return text if when.tzinfo is not None else None
 
 
+def key_forms(key: str) -> set[str]:
+    """The key as a provider might repeat it: as it is, URL-encoded, JSON-escaped, in base64."""
+    return {
+        key,
+        quote(key, safe=""),
+        json.dumps(key)[1:-1],
+        base64.b64encode(key.encode()).decode(),
+        base64.urlsafe_b64encode(key.encode()).decode(),
+    }
+
+
+class KeyWatch:
+    """Notice the key in what a provider sends back, in chunks, even across a chunk boundary."""
+
+    def __init__(self, key: str) -> None:
+        self._forms = [form.encode() for form in key_forms(key)]
+        self._keep = max(len(form) for form in self._forms) - 1
+        self._tail = b""
+
+    def sees(self, chunk: bytes) -> bool:
+        data = self._tail + chunk
+        self._tail = data[-self._keep :] if self._keep else b""
+        return any(form in data for form in self._forms)
+
+
 def hide_key(message: str, key: str) -> str:
     """Replace the key, and its common encodings, in ``message``. Also hide any long run of it.
 
@@ -58,14 +84,7 @@ def hide_key(message: str, key: str) -> str:
     """
     if not key:
         return message
-    forms = {
-        key,
-        quote(key, safe=""),
-        json.dumps(key)[1:-1],
-        base64.b64encode(key.encode()).decode(),
-        base64.urlsafe_b64encode(key.encode()).decode(),
-    }
-    for form in sorted(forms, key=len, reverse=True):
+    for form in sorted(key_forms(key), key=len, reverse=True):
         message = message.replace(form, "[provider key]")
     if len(key) < PARTIAL_KEY_RUN:
         return message
@@ -81,6 +100,29 @@ def hide_key(message: str, key: str) -> str:
         elif index == 0 or not hidden[index - 1]:
             pieces.append("[part of the provider key]")
     return "".join(pieces)
+
+
+def _leaked_key() -> ProviderError:
+    # The answer is dropped, not cleaned: it may have been changed in a way that is not found.
+    return ProviderError(
+        502,
+        "The provider's answer was dropped because it held the gateway's provider key.",
+        code="upstream_leaked_key",
+        may_have_cost=True,
+    )
+
+
+def _watch_stream(response: httpx.Response, watch: KeyWatch) -> None:
+    """Make the stream end, as a broken stream, if the provider sends the key in it."""
+    original = response.aiter_bytes
+
+    async def guarded(chunk_size: int | None = None) -> AsyncIterator[bytes]:
+        async for chunk in original(chunk_size):
+            if watch.sees(chunk):
+                raise SseError("the provider's stream held the gateway's provider key")
+            yield chunk
+
+    response.aiter_bytes = guarded  # type: ignore[method-assign]
 
 
 def new_client(
@@ -124,6 +166,10 @@ class UpstreamHttp:
                 answer = response.json()
             except ValueError:
                 raise bad_answer("The provider's answer is not valid JSON.") from None
+            if self._secret is not None and KeyWatch(self._secret.get_secret_value()).sees(
+                response.content
+            ):
+                raise _leaked_key()
         if not isinstance(answer, dict):
             raise bad_answer("The provider's answer is not a JSON object.")
         return answer
@@ -133,6 +179,8 @@ class UpstreamHttp:
         async with self._open(path, body, STREAM_TIMEOUT) as response:
             if "text/event-stream" not in response.headers.get("content-type", ""):
                 raise bad_answer("The provider did not answer with an event stream.")
+            if self._secret is not None:
+                _watch_stream(response, KeyWatch(self._secret.get_secret_value()))
             yield response
 
     @asynccontextmanager
@@ -232,5 +280,7 @@ class UpstreamHttp:
         if not isinstance(message, str):
             return fallback
         if self._secret is not None:
-            message = hide_key(message, self._secret.get_secret_value())
+            # Cut first, with room to spare, so that a huge message does not stall the server while
+            # it is searched. A key that straddles the cut is beyond the final cut as well.
+            message = hide_key(message[: 4 * MAX_UPSTREAM_MESSAGE], self._secret.get_secret_value())
         return message[:MAX_UPSTREAM_MESSAGE]
