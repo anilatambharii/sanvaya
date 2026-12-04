@@ -1,0 +1,104 @@
+"""Time limits on reading a request, which Uvicorn does not have.
+
+Uvicorn waits as long as a client likes to finish a request line, the headers or the body, even
+before any key has been checked. A client that sends one byte a minute holds a connection for
+ever. These limits close such a connection with a ``408``.
+
+- The **header limit** runs from the first byte of a request (or from the connection, for the first
+  request) until the headers are complete.
+- The **body limit** runs from the end of the headers until the whole body has arrived.
+
+Neither limits a response, a stream that is being sent, or a connection that is idle between
+requests: Uvicorn's own keep-alive timeout does the last. A client that does not read its response
+and the number of connections are not limited here.
+"""
+
+import asyncio
+
+import h11
+from uvicorn.protocols.http.h11_impl import H11Protocol, RequestResponseCycle
+
+_TIMEOUT_RESPONSE = (
+    b"HTTP/1.1 408 Request Timeout\r\n"
+    b"content-type: application/json\r\n"
+    b"connection: close\r\n"
+    b"content-length: %d\r\n\r\n%s"
+)
+_TIMEOUT_BODY = (
+    b'{"error":{"message":"The request was not received in time.",'
+    b'"type":"invalid_request_error","code":"request_timeout"}}'
+)
+
+
+class TimedProtocol(H11Protocol):
+    """Uvicorn's HTTP/1.1 protocol with a time limit on reading each request."""
+
+    header_timeout: float = 20.0
+    body_timeout: float = 120.0
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        super().__init__(*args, **kwargs)  # type: ignore[arg-type]
+        self._header_timer: asyncio.TimerHandle | None = None
+        self._body_timer: asyncio.TimerHandle | None = None
+
+    def connection_made(self, transport: asyncio.Transport) -> None:  # type: ignore[override]
+        super().connection_made(transport)
+        self._arm_header_timer()
+
+    def connection_lost(self, exc: Exception | None) -> None:
+        self._cancel_timers()
+        super().connection_lost(exc)
+
+    def data_received(self, data: bytes) -> None:
+        super().data_received(data)
+        state = self.conn.their_state
+        if state is h11.IDLE:
+            # Headers are still incomplete. The first bytes of a later request on this
+            # connection start the clock here.
+            self._arm_header_timer()
+            return
+        self._cancel(header=True)
+        if state is h11.SEND_BODY:
+            self._arm_body_timer()
+        else:
+            self._cancel(header=False)
+
+    def _arm_header_timer(self) -> None:
+        if self._header_timer is None:
+            self._header_timer = self.loop.call_later(self.header_timeout, self._give_up)
+
+    def _arm_body_timer(self) -> None:
+        if self._body_timer is None:
+            self._body_timer = self.loop.call_later(self.body_timeout, self._give_up)
+
+    def _cancel(self, *, header: bool) -> None:
+        timer = self._header_timer if header else self._body_timer
+        if timer is not None:
+            timer.cancel()
+        if header:
+            self._header_timer = None
+        else:
+            self._body_timer = None
+
+    def _cancel_timers(self) -> None:
+        self._cancel(header=True)
+        self._cancel(header=False)
+
+    def _give_up(self) -> None:
+        self._header_timer = self._body_timer = None
+        if self.transport.is_closing():
+            return
+        cycle: RequestResponseCycle | None = self.cycle
+        answering = cycle is not None and cycle.response_started and not cycle.response_complete
+        if not answering:
+            self.transport.write(_TIMEOUT_RESPONSE % (len(_TIMEOUT_BODY), _TIMEOUT_BODY))
+        self.transport.close()
+
+
+def protocol_with(header_seconds: float, body_seconds: float) -> type[TimedProtocol]:
+    """A protocol class with these limits, in the form Uvicorn's ``http`` setting takes."""
+    return type(
+        "TimedProtocol",
+        (TimedProtocol,),
+        {"header_timeout": float(header_seconds), "body_timeout": float(body_seconds)},
+    )

@@ -19,6 +19,7 @@ from sanvaya.exposure import (
     surface_of,
 )
 from sanvaya.gateway.app import create_app
+from sanvaya.gateway.timeouts import protocol_with
 from sanvaya.store import StoreError
 
 logger = logging.getLogger(__name__)
@@ -81,6 +82,7 @@ def build_server(settings: Settings, approvals: ApprovalStore | None = None) -> 
             proxy_headers=False,  # no forwarded header is trusted
             server_header=False,
             ws="none",
+            http=protocol_with(server.header_timeout_seconds, server.body_timeout_seconds),
             timeout_graceful_shutdown=None if exposure is None else SHUTDOWN_GRACE_SECONDS,
         ),
         exposure,

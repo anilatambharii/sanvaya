@@ -35,8 +35,16 @@ A secret must be printable ASCII without spaces at either end.
 | `tls.mode` | `off` | `off`, `builtin` or `proxy` |
 | `tls.cert_file`, `tls.key_file` | none | PEM files, only for `builtin` |
 | `max_request_bytes` | `10485760` (10 MiB) | Largest request body, from 1 KiB to 100 MiB |
+| `header_timeout_seconds` | `20` | How long a client may take to send the request line and headers, from 1 to 300. A slower client gets a `408` and is disconnected. This applies before any key is checked |
+| `body_timeout_seconds` | `120` | How long a client may take to send the whole body once the headers are in, from 1 to 3600. Raise it with `max_request_bytes` if clients on slow links send large bodies |
 | `tool_state.ttl_seconds` | `3600` | How long [tool conversation data](#tool-use-with-claude-and-gemini) is kept after its last use, from 60 to 86400 |
 | `tool_state.max_bytes_per_team` | `16777216` (16 MiB) | How much of it each team may hold, from 1 MiB to 1 GiB |
+
+The two timeouts do not apply to a response, to a stream being sent, or to a connection that is idle
+between requests (Uvicorn closes that after 5 seconds). They also do not limit how many
+connections are open, or a client that does not read its response, so a proxy with its own limits
+is still wise for any server that others can reach. Changing them changes the
+[exposure approval](#exposure-approval).
 
 Relative paths start from the folder that holds `sanvaya.yaml`. `~` means your home folder.
 

@@ -61,6 +61,10 @@ class ServerConfig(StrictModel):
     host: Annotated[str, Field(pattern=r"^[A-Za-z0-9_.:-]+$")] = "127.0.0.1"
     port: Annotated[int, Field(ge=1, le=65535)] = 8080
     max_request_bytes: Annotated[int, Field(ge=1024, le=100 * 1024 * 1024)] = 10 * 1024 * 1024
+    # How long a client may take to send the request line and headers, and then the body. A client
+    # that is slower is cut off with a 408. This applies before any key is checked.
+    header_timeout_seconds: Annotated[int, Field(ge=1, le=300)] = 20
+    body_timeout_seconds: Annotated[int, Field(ge=1, le=3600)] = 120
     tls: TlsConfig = TlsConfig()
     tool_state: ToolStateConfig = ToolStateConfig()
 

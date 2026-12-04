@@ -158,13 +158,14 @@ def _show(surface: Surface) -> None:
 
 def _warn_about_mode(surface: Surface) -> None:
     if surface.tls_mode == "builtin":
-        out("Warning: this server has no time limit on a slow or half-sent request, so anyone")
-        out("who can reach the port can tie it up (known gap, see the threat model, T12).")
+        out("Warning: this server limits how long a request takes to arrive, but not how many")
+        out("connections are open, so anyone who can reach the port can still fill it (threat")
+        out("model, T12). Put limits in front of it if others can reach it.")
         out("")
     elif surface.tls_mode == "proxy":
         out("Warning: in proxy mode Sanvaya speaks plain HTTP and trusts the proxy you run in")
-        out("front of it to add HTTPS. This approval does not cover that proxy, and the same")
-        out("gap about slow requests applies (threat model, T1, T2 and T12).")
+        out("front of it to add HTTPS. This approval does not cover that proxy, and Sanvaya")
+        out("does not limit the number of connections (threat model, T1, T2 and T12).")
         out("")
 
 

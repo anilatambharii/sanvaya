@@ -2,6 +2,18 @@
 
 Sanvaya is alpha. Changes can break between 0.x releases.
 
+## Unreleased
+
+Upgrading: an exposure approval made with `0.1.0a3` is refused as not valid, because the new
+settings below are part of what it covers. Run `sanvaya expose approve` again.
+
+- **A request that arrives too slowly is cut off with a `408`.** The request line and headers must
+  arrive within `server.header_timeout_seconds` (default 20), and the body within
+  `server.body_timeout_seconds` (default 120). This applies before any key is checked. Before this,
+  a client that sent half a request could hold a connection open for ever. Not limited: the number
+  of connections, and a client that does not read its response. See
+  [the threat model](docs/THREAT_MODEL.md), T12.
+
 ## 0.1.0a3 - 2026-12-03 (pre-release)
 
 Published to PyPI on 2026-12-03 by trusted publishing from the tag `v0.1.0a3` (unsigned).
