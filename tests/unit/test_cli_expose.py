@@ -160,3 +160,19 @@ def test_os_user_may_be_unknown(error: type[Exception], monkeypatch: pytest.Monk
 
     monkeypatch.setattr("getpass.getuser", fail)
     assert expose.os_user() == "unknown"
+
+
+def test_control_characters_in_a_name_cannot_act_in_the_prompt() -> None:
+    hostile = "fast" + chr(27) + "[2K" + chr(13) + "x" + chr(7)
+    assert expose.plain(hostile) == "fast\\x1b[2K\\x0dx\\x07"
+    assert expose.plain("plain-name_1") == "plain-name_1"
+
+
+def test_the_prompt_warns_about_proxy_mode_and_what_is_covered(
+    config: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    at_a_terminal(monkeypatch, "A Person", "demo", "8h", "no")
+    run("expose", "approve", config=config)
+    shown = capsys.readouterr().out
+    assert "proxy mode" in shown and "does not cover that proxy" in shown
+    assert "store, prices, budgets, Passport mode and telemetry" in shown

@@ -46,10 +46,13 @@ class Surface(StrictModel):
     client_keys: tuple[ExposedKey, ...]
     agents: tuple[ExposedAgent, ...]
     # Hashes of the settings that decide what a caller can do and where requests go: the
-    # request size limit and tool state settings, each provider, and each route.
+    # request size limit and tool state settings, each provider, each route, and the other settings.
     server_limits_sha256: str
     providers_sha256: str
     routes_sha256: str
+    # The rest of the file: where the secrets come from (the file and each client key's reference,
+    # not any value), the store, prices, budgets, Passport mode and telemetry.
+    settings_sha256: str
 
     @property
     def fingerprint(self) -> str:
@@ -102,6 +105,19 @@ def surface_of(settings: Settings) -> Surface:
         ),
         routes_sha256=digest_of(
             [route.model_dump(mode="json") for route in settings.config.routes]
+        ),
+        settings_sha256=digest_of(
+            {
+                "secrets_file": settings.config.secrets_file,
+                # Where each key's secret is read from. The names are in the key list already.
+                "client_key_references": sorted(
+                    json.dumps(key.secret.model_dump(mode="json"), sort_keys=True)
+                    for key in settings.config.client_keys
+                ),
+                **settings.config.model_dump(
+                    mode="json", include={"store", "prices", "budgets", "telemetry", "passports"}
+                ),
+            }
         ),
         client_keys=tuple(sorted(keys, key=lambda key: key.name)),
         agents=tuple(

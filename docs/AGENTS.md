@@ -5,9 +5,10 @@ limit, or needs a person. Sanvaya runs agents with Keelgate's loop. A caller nam
 agent and a goal. Everything else, the tools, the rules, the limits and who decides, comes from
 your settings.
 
-**Alpha. Tried live with Claude Haiku 5.5 and Sonnet 5.5 only, on 2026-12-02**: two runs, one
-that finished and one that stopped for an approval. The approval and resume steps have been tried
-only with a simulated model. See [live tests](LIVE_TESTS.md).
+**Alpha. Tried live with Claude Haiku 5.5 and Sonnet 5.5 (2026-12-02) and with Gemini
+`gemini-3.5-flash-lite` (2026-12-03)**: with each, two runs, one that finished and one that
+stopped for an approval. No other model has been tried, and an agent run was not tried with a
+small local model. The approval and resume steps have been tried only with a simulated model. See [live tests](LIVE_TESTS.md).
 
 **Paper and simulation only.** Keelgate's tool gate refuses any other execution mode, and Sanvaya
 does not change that. The mode is a label that trusted code sets. It does not sandbox a tool: a tool

@@ -40,7 +40,7 @@ A self-hosted, open source control layer for AI models, by Ambharii Labs. Built 
   policy, and a person's approval, typed in a terminal, where the policy asks for one. A run can be
   resumed, is one trace, and has an Agent Passport for each start or resume, which can be
   replayed. **A tool is Python code, and Sanvaya cannot see what it changes.** Tried live with
-  Claude models only, and the approval step only with a simulated model. See [Agent runs](docs/AGENTS.md) and
+  Claude and Gemini models only, and the approval step only with a simulated model. See [Agent runs](docs/AGENTS.md) and
   [the example](examples/agents/refunds/README.md).
 - Client keys protect everything under `/v1`.
 - **HTTPS:** the server can serve HTTPS itself (TLS 1.2 or later) or run behind a TLS proxy.
@@ -131,16 +131,18 @@ The HTTPS tests need the `openssl` command. They create temporary certificates f
 ## Security
 
 To report a vulnerability, follow [SECURITY.md](SECURITY.md). Please do not post exploit details in
-a public issue. The private reporting link there works only once the maintainer has turned it on,
-and that has not been checked yet.
+a public issue. Private vulnerability reporting is turned on, and the project owner opened its form on
+2026-12-03.
 
-The [threat model](docs/THREAT_MODEL.md) is incomplete and has not been independently reviewed.
+The [threat model](docs/THREAT_MODEL.md) is incomplete. Four AI reviews have been done and none by
+a person other than the author, so it has not been independently reviewed.
 
 ## More
 
 [Architecture](docs/ARCHITECTURE.md), [configuration](docs/CONFIG.md),
 [agent runs](docs/AGENTS.md), [Agent Passport](docs/PASSPORT.md),
-[releasing](docs/RELEASING.md) and the [changelog](CHANGELOG.md).
+[releasing](docs/RELEASING.md), [status: what can be said today](docs/STATUS.md), [live tests](docs/LIVE_TESTS.md)
+and the [changelog](CHANGELOG.md).
 
 ## License
 
