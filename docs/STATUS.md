@@ -13,8 +13,8 @@ planned.
 
 ## Release
 
-- **Version:** `0.1.0a2`, an alpha pre-release on PyPI (`pip install --pre sanvaya`). `0.1.0a1`
-  was published earlier the same day. Both were published from a Git tag by trusted publishing,
+- **Version:** `0.1.0a3`, an alpha pre-release on PyPI (`pip install --pre sanvaya`). `0.1.0a1`
+  and `0.1.0a2` were published earlier the same day. All three were published from a Git tag by trusted publishing,
   with no token stored anywhere, and a person approved each upload. The tags are unsigned.
 - **Alpha means:** changes can break between 0.x releases, and it is **not for production**.
 - Release steps and what a failed upload looks like: [RELEASING.md](RELEASING.md).
