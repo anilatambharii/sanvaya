@@ -67,6 +67,13 @@ action signed the attestation. That is before any upload, so nothing reached PyP
 package is not on the index, wait, and use *Re-run failed jobs*. It asks for your approval again.
 Do not turn attestations off to get past an outage without deciding that on purpose.
 
+## If the check says the version is not on the index yet
+
+PyPI's index can lag behind an upload by a minute or more. The `verify` job tries up to 10 times,
+30 seconds apart, so a few early failures in its log are normal (this happened with `0.1.0a2`).
+PyPI's main JSON page can stay cached longer than the simple index. To check a release, look at
+`https://pypi.org/pypi/sanvaya/<version>/json` or the simple index, not only the main page.
+
 ## The SBOM
 
 `sanvaya-sbom.cdx.json` lists the locked runtime dependencies in the CycloneDX 1.5 format. `uv`

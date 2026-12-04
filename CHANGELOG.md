@@ -4,6 +4,8 @@ Sanvaya is alpha. Changes can break between 0.x releases.
 
 ## 0.1.0a2 - 2026-12-03 (pre-release)
 
+Published to PyPI on 2026-12-03 by trusted publishing from the tag `v0.1.0a2` (unsigned).
+
 Fixes from a second review by five AI agents, and from a clean-environment run by the project
 owner. **This is still not a review by someone other than the author**, and only Anthropic has been
 tried against a live provider. See [the threat model](docs/THREAT_MODEL.md) for what was found, what
