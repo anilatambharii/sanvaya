@@ -23,7 +23,7 @@ planned.
 
 | Area | Evidence | Limits |
 |---|---|---|
-| Automated tests | 1125 passed, 3 skipped on 2026-12-03 (Windows, Python 3.13, in about 2.5 minutes); 1050 passed on a clean clone on 2026-12-02; CI runs on Linux and Windows | Almost all use **simulated** providers |
+| Automated tests | 1174 passed, 3 skipped on 2026-12-04 (Windows, Python 3.13, in about 3 minutes); 1050 passed on a clean clone on 2026-12-02; CI runs on Linux and Windows | Almost all use **simulated** providers |
 | Anthropic, live | 14 of 14 checks, Haiku 5.5 and Sonnet 5.5, 2026-12-02 | A few cents; one day |
 | Gemini, live | 14 of 14 checks, `gemini-3.5-flash-lite`, free-tier key, 2026-12-03 | The first run failed on a withdrawn model, our choice; one day |
 | Local Ollama through `openai_compatible`, live | 8 of 8 checks, 2026-12-03 | One server and a tiny model; no agent runs |
@@ -45,6 +45,13 @@ Details and what each check showed: [LIVE_TESTS.md](LIVE_TESTS.md).
   proxy), a client that stops reading is dropped after 60 seconds, and a client key may cap its
   running requests. All are settable and tested on loopback only. Put a proxy with limits in front
   of any server others can reach.
+- A provider answer or stream event that holds the provider key, as it is or URL-encoded, JSON-escaped
+  or in base64, is dropped with the error `upstream_leaked_key`. A key altered in other ways (reversed,
+  split, hexadecimal) is passed on. Tested against simulated providers only. See
+  [the threat model](THREAT_MODEL.md), T17.
+- The missing read timeout was rated Medium by the fourth AI review and was fixed afterwards, by the
+  author, with real-socket tests on loopback. The gap had already been listed as open in the third
+  review. See [the threat model](THREAT_MODEL.md), T12.
 - Nothing listens beyond the local machine unless a person approves it at a terminal. That approval
   is a file; a program running as the same user could forge it (signed approvals are planned).
 
