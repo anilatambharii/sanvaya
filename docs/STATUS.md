@@ -8,7 +8,7 @@ shown. If you change a claim, change it here first, and only claim more once the
 
 Sanvaya is an open-source (Apache-2.0) AI platform layer from Ambharii Labs. It is a server that
 sits between your applications and AI providers, with your own provider keys. The
-[README](../README.md) lists what it does. [PLAN.md](../PLAN.md) lists what is built and what is
+[README](../README.md) lists what it does and what is
 planned.
 
 ## Release
@@ -61,6 +61,6 @@ Details and what each check showed: [LIVE_TESTS.md](LIVE_TESTS.md).
 
 ## What is planned, not built
 
-See the "planned" markers in [PLAN.md](../PLAN.md) and [CONFIG.md](CONFIG.md): Postgres, a semantic
-cache, signed approvals, guardrails, managed memory, and agents that start other
-agents.
+See the Planned list in the [README](../README.md) and the "planned" markers in
+[CONFIG.md](CONFIG.md): Postgres, a semantic cache, signed approvals, guardrails, and agents that
+start other agents.

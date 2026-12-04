@@ -5,7 +5,7 @@ is a decision by the maintainer, never an automatic step.
 
 ## When to tag v0.1.0
 
-Only when all six gates of the launch checklist in [PLAN.md](../PLAN.md#11-launch-checklist) are
+Only when all six gates of the maintainer's launch checklist (kept outside this repository) are
 done, and the maintainer says go:
 
 | Gate | Needs |
