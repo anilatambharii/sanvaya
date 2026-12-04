@@ -241,3 +241,21 @@ sanvaya_live.yaml
 *.secrets.yaml
 # Claude Code local settings and session files
 .claude/
+
+# Sanvaya: strategy, ideas, internal design and roadmap notes. Keep them out of this public
+# repository: in a private repository or outside it. Ignoring does not remove anything that was
+# already committed, and it does not stop `git add -f`.
+/strategy/
+/ideas/
+/internal/
+/brainstorm/
+/roadmap-private/
+/design-private/
+*.strategy.md
+*.ideas.md
+*.internal.md
+*.design-private.md
+*-private.md
+*_private.md
+*-confidential.md
+*_confidential.md
