@@ -3,8 +3,8 @@
 A self-hosted, open source control layer for AI models, by Ambharii Labs. Built on
 [Keelgate](https://github.com/anilatambharii/keelgate).
 
-> **Alpha, under development. Tried live against Anthropic and Gemini only, on one day each and for a few
-> cents. OpenAI and other servers are untested. Do not use it in production.** See [live tests](docs/LIVE_TESTS.md).
+> **Alpha, under development. Tried live against Anthropic, Gemini and one local Ollama server, on one day each. OpenAI
+> itself and other servers are untested. Do not use it in production.** See [live tests](docs/LIVE_TESTS.md).
 
 ## What works today
 
@@ -12,7 +12,7 @@ A self-hosted, open source control layer for AI models, by Ambharii Labs. Built 
 - `sanvaya up` starts a server with `GET /healthz` and `GET /v1/models`.
 - **Chat completions (with and without streaming) and embeddings** for OpenAI,
   OpenAI-compatible servers, Anthropic and Google Gemini, with your own provider keys. Tested with
-  the OpenAI Python SDK (version 3.60.0) against **simulated** providers, and briefly against **live Anthropic and Gemini**
+  the OpenAI Python SDK (version 3.60.0) against **simulated** providers, and briefly against **live Anthropic, Gemini and Ollama**
   only ([live tests](docs/LIVE_TESTS.md)).
 - **Model aliases with retries, fallback and time limits.** Only failures that may pass are
   retried. A fallback sends your prompt to the next provider, and retries can be billed

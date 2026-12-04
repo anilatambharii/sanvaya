@@ -90,17 +90,35 @@ The embeddings check passed in that run.
 - **Free-tier terms:** Google may use free-tier prompts to improve its products. The test prompts
   were made up.
 
+## OpenAI-compatible servers: Ollama, tried on 2026-12-03
+
+Script: [tests/live/ollama_live.py](../tests/live/ollama_live.py). Not part of the test suite or CI.
+It needs an Ollama server already running on this machine and costs nothing. There is no key.
+
+**Server and models:** Ollama 0.40.20 for Windows, run from its zip on 127.0.0.1 only, with
+`llama3.2:1b` for chat and `all-minilm` for embeddings. A 1-billion-parameter model is a weak
+model; it was chosen to be small, not to be good. Everything was removed after the run.
+
+**Result:** 8 of 8 checks passed: models listed, chat with usage, system message with `max_tokens`,
+`temperature` and `stop`, streaming with usage, an unknown alias refused, an unknown model mapped
+to `upstream_refused`, a tool call followed by an answer, and embeddings (two vectors of 384
+numbers).
+
+**What this does not show.** This is one local server through the `openai_compatible` type. It
+says nothing about OpenAI's own API, its errors and rate-limit headers, or other compatible
+servers. **No agent run was tried** against it, as the model is too small to judge one.
+
 ## Clients
 
 | Client | Version | Against what |
 |---|---|---|
 | OpenAI Python SDK | 3.60.0 (the version in `uv.lock`) | Sanvaya, over HTTP and over HTTPS, with **simulated** providers |
-| `httpx` | 0.28.1 | Sanvaya with **live** Anthropic and Gemini, in the scripts above |
+| `httpx` | 0.28.1 | Sanvaya with **live** Anthropic, Gemini and Ollama, in the scripts above |
 
 **No app, IDE, coding agent or chat interface has been tried**, so none is named in these docs. Do
 not assume one works because it speaks the OpenAI format.
 
 ## Not tried at all
 
-- **OpenAI and OpenAI-compatible servers** against live services.
+- **OpenAI itself**, and compatible servers other than Ollama.
 - **Any real app or IDE.**
