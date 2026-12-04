@@ -120,5 +120,7 @@ not assume one works because it speaks the OpenAI format.
 
 ## Not tried at all
 
+- **`sanvaya models check`** against any live provider. It is tested only with simulated
+  answers. Its request paths come from each provider's documentation.
 - **OpenAI itself**, and compatible servers other than Ollama.
 - **Any real app or IDE.**

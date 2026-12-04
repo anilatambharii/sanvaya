@@ -2,6 +2,13 @@
 
 Sanvaya is alpha. Changes can break between 0.x releases.
 
+## Unreleased
+
+- **`sanvaya models check`** asks each provider for its list of models and names the models in
+  your configuration that are not in it, so that a withdrawn or mistyped model is found before a
+  request fails. It contacts the providers and sends each its key, so it is separate from `check`.
+  Tested only against simulated providers; not tried live.
+
 ## 0.1.0a6 - 2026-12-04 (pre-release)
 
 Published to PyPI on 2026-12-04 by trusted publishing from the tag `v0.1.0a6` (unsigned).

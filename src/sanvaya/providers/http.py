@@ -174,6 +174,22 @@ class UpstreamHttp:
             raise bad_answer("The provider's answer is not a JSON object.")
         return answer
 
+    async def get_json(self, path: str) -> dict[str, Any]:
+        """GET a JSON object, for a provider's list of models. Same limits and checks as a POST."""
+        async with self._open(path, None, ANSWER_TIMEOUT, method="GET") as response:
+            try:
+                await response.aread()
+                answer = response.json()
+            except ValueError:
+                raise bad_answer("The provider's answer is not valid JSON.") from None
+            if self._secret is not None and KeyWatch(self._secret.get_secret_value()).sees(
+                response.content
+            ):
+                raise _leaked_key()
+        if not isinstance(answer, dict):
+            raise bad_answer("The provider's answer is not a JSON object.")
+        return answer
+
     @asynccontextmanager
     async def stream(self, path: str, body: Mapping[str, Any]) -> AsyncIterator[httpx.Response]:
         async with self._open(path, body, STREAM_TIMEOUT) as response:
@@ -185,14 +201,22 @@ class UpstreamHttp:
 
     @asynccontextmanager
     async def _open(
-        self, path: str, body: Mapping[str, Any], waits: httpx.Timeout
+        self,
+        path: str,
+        body: Mapping[str, Any] | None,
+        waits: httpx.Timeout,
+        method: str = "POST",
     ) -> AsyncIterator[httpx.Response]:
         try:
             # Encoded here so that a number httpx would refuse, such as 1e999, is caught before
             # anything is sent, and is not taken for a call that may have cost money.
-            content = json.dumps(
-                body, ensure_ascii=False, separators=(",", ":"), allow_nan=False
-            ).encode("utf-8")
+            content = (
+                None
+                if body is None
+                else json.dumps(
+                    body, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+                ).encode("utf-8")
+            )
         except ValueError:  # includes UnicodeEncodeError
             raise ProviderError(
                 400,
@@ -203,10 +227,14 @@ class UpstreamHttp:
             ) from None
         try:
             async with self._client.stream(
-                "POST",
+                method,
                 f"{self._base_url}{path}",
                 content=content,
-                headers={**self._headers, "content-type": "application/json"},
+                headers=(
+                    self._headers
+                    if content is None
+                    else {**self._headers, "content-type": "application/json"}
+                ),
                 timeout=waits,
             ) as response:
                 if response.status_code != 200:  # noqa: PLR2004

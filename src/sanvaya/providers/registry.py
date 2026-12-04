@@ -35,15 +35,21 @@ def build_providers(
     return providers
 
 
-def _adapter(
+def build_upstream(
     config: ProviderConfig, secret: SecretStr | None, client: httpx.AsyncClient
-) -> Provider:
-    upstream = UpstreamHttp(
+) -> UpstreamHttp:
+    return UpstreamHttp(
         client,
         base_url=config.base_url or _DEFAULT_BASE_URLS[config.type],
         headers=_headers(config.type, secret),
         secret=secret,
     )
+
+
+def _adapter(
+    config: ProviderConfig, secret: SecretStr | None, client: httpx.AsyncClient
+) -> Provider:
+    upstream = build_upstream(config, secret, client)
     if config.type is ProviderType.ANTHROPIC:
         return anthropic.AnthropicProvider(
             upstream,
