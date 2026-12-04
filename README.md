@@ -12,6 +12,9 @@ A self-hosted, open source control layer for AI models, by Ambharii Labs. Built 
 
 - `sanvaya check` validates the configuration and finds every secret without printing it.
 - `sanvaya up` starts a server with `GET /healthz` and `GET /v1/models`.
+- `sanvaya models check` asks each provider for its models, and names the ones in your
+  configuration that it does not list. It contacts the providers, and so is not part of `check`.
+  Tested against simulated providers only.
 - **Chat completions (with and without streaming) and embeddings** for OpenAI,
   OpenAI-compatible servers, Anthropic and Google Gemini, with your own provider keys. Tested with
   the OpenAI Python SDK (version 3.60.0) against **simulated** providers, and briefly against **live Anthropic, Gemini and Ollama**

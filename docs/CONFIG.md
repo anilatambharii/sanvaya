@@ -16,6 +16,24 @@ sanvaya up --config sanvaya.yaml
 all secret and file problems at once. It does not contact any provider, so it cannot show that a
 provider key works. It does not check certificate expiry or host names.
 
+## Checking model names
+
+```bash
+sanvaya models check --config sanvaya.yaml          # add --all to list every model offered
+```
+
+`models check` asks each configured provider for its list of models and says which models in your
+routes are **not in that list**. **It contacts the providers and sends each one its key**, like a
+request does, so it is a command you run on purpose and `check` does not do it. It exits with 1 if
+any model is missing or a list could not be fetched.
+
+What it cannot tell you: a name that is an alias (a provider may list only dated names), a model
+that exists but is left out of a short list, or whether you may use a model that is listed. A
+missing model may be withdrawn, mistyped or an alias. **It has been tested only against simulated
+providers, not against a live one.** It asks `GET /models` for OpenAI and compatible servers (a
+server without that path is reported as a failure), `GET /v1/models` for Anthropic and
+`GET /v1beta/models` for Gemini, with paging of up to 20 pages.
+
 ## Secrets
 
 The configuration file never holds a secret. It holds a reference:

@@ -8,7 +8,7 @@ from pathlib import Path
 from sanvaya import __version__
 from sanvaya._brand import DEFAULT_CONFIG_FILENAME, PRODUCT_NAME, SLUG
 from sanvaya.cli import approvals as agent_approvals
-from sanvaya.cli import expose, passport
+from sanvaya.cli import expose, models, passport
 from sanvaya.cli import reconcile as agent_reconcile
 from sanvaya.cli.output import err, out
 from sanvaya.config import ConfigError, Settings, load_settings
@@ -58,6 +58,7 @@ def build_parser() -> argparse.ArgumentParser:
     actions = exposure.add_subparsers(dest="action", required=True)
     for name, help_text in _EXPOSE_ACTIONS:
         _add_config_option(actions.add_parser(name, help=help_text, description=help_text))
+    _add_models_commands(commands)
     _add_passport_commands(commands)
     _add_approval_commands(commands)
     _add_reconcile_commands(commands)
@@ -98,6 +99,20 @@ def _add_reconcile_commands(
         if name == "settle":
             action.add_argument("run_id", help="the run id")
             action.add_argument("action_id", help="the action id, from 'reconcile list'")
+
+
+def _add_models_commands(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    help_text = "check the models in the configuration against what each provider offers"
+    command = commands.add_parser("models", help=help_text, description=help_text)
+    actions = command.add_subparsers(dest="action", required=True)
+    action = actions.add_parser(
+        "check",
+        help="ask each provider for its models (sends the provider key to it)",
+        description="Ask each provider which models it offers, and say which configured "
+        "models are not among them. This contacts the providers; 'check' does not.",
+    )
+    _add_config_option(action)
+    action.add_argument("--all", action="store_true", help="also list every model offered")
 
 
 def _add_passport_commands(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
@@ -240,6 +255,8 @@ def _run(args: argparse.Namespace) -> int:
 
 def _agent_command(args: argparse.Namespace) -> int | None:
     """Run a command that works on the files of agent runs, or return None if it is not one."""
+    if args.command == "models":
+        return models.run(args.config, show_all=args.all)
     if args.command == "reconcile":
         return agent_reconcile.run(
             args.action,
