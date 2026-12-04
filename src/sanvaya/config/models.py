@@ -65,6 +65,8 @@ class ServerConfig(StrictModel):
     # that is slower is cut off with a 408. This applies before any key is checked.
     header_timeout_seconds: Annotated[int, Field(ge=1, le=300)] = 20
     body_timeout_seconds: Annotated[int, Field(ge=1, le=3600)] = 120
+    # Connections open at once. One more is refused with a 503 and closed.
+    max_connections: Annotated[int, Field(ge=1, le=100_000)] = 1000
     tls: TlsConfig = TlsConfig()
     tool_state: ToolStateConfig = ToolStateConfig()
 

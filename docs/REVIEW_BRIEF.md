@@ -71,16 +71,17 @@ From the threat model; each has an id there.
 
 ## Known gaps: please do not spend time on these
 
-- **No limit on the number of connections, and none on a client that does not read its response**
-  (T12). Slow *requests* are now cut off by `gateway/timeouts.py`; that code is new and unreviewed,
-  so you are welcome to try to get around it. This is still the largest known gap.
+- **No per-client connection limit, and no limit on a client that does not read its response**
+  (T12). Slow *requests* are cut off, and open connections are capped, by `gateway/timeouts.py`.
+  That code is new and unreviewed, so you are welcome to try to get around it.
 - **An approval is a plain file** (T15). A program running as the same user can forge it. Signed
   approvals are planned.
-- **A provider that returns your key inside a successful answer** is not detected (T17).
+- **A provider that returns your key in a form we do not search for** (reversed, split, hex) is
+  not detected. The exact key and four encodings are, and the answer is then dropped (T17).
 - **Key strength is checked by length only** (T4).
 - **Passports are not signed** (T33, T46). Anyone who can write the database can rebuild one.
-- **Windows file permissions are not checked,** and the approval state folder's owner is not
-  checked on POSIX (T15).
+- **Windows file permissions and owners are not checked** (T15). The POSIX owner check was only
+  tested by pretending, on Windows.
 
 If you think one of these is worse than we rate it, say so.
 

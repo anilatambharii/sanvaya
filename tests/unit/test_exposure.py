@@ -599,3 +599,35 @@ def test_pointing_a_key_at_another_secret_voids_the_approval(
     changed = load_settings(write_config(server=PROXY, client_keys=[entry]), env)
     verdict = store.check(surface_of(changed), NOW)
     assert verdict.problem is not None and "settings_sha256" in verdict.problem
+
+
+def test_an_approval_others_could_change_is_still_revoked_by_id(
+    write_config: WriteConfig,
+    state_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = store_for(state_dir, tmp_path)
+    surface = surface_of(exposed(write_config))
+    grant(store, surface)
+    approval_id = store.current().approval_id  # type: ignore[union-attr]
+    monkeypatch.setattr("sanvaya.exposure.store.is_writable_by_others", lambda _path: True)
+    assert store.current() is None  # refused when read
+    assert store.revoke("tester")
+    assert approval_id in store.revoked_path.read_text(encoding="utf-8").split()
+    assert events(store)[-1] == "revoked"
+
+
+def test_an_approval_that_belongs_to_another_user_is_refused(
+    write_config: WriteConfig,
+    state_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = store_for(state_dir, tmp_path)
+    surface = surface_of(exposed(write_config))
+    grant(store, surface)
+    assert store.check(surface, NOW).problem is None
+    monkeypatch.setattr("sanvaya.exposure.store.owned_by_someone_else", lambda _path: True)
+    problem = store.check(surface, NOW).problem
+    assert problem is not None and "belongs to another user" in problem

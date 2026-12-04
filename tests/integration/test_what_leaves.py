@@ -106,8 +106,11 @@ def run_gateway(folder: Path, provider: Received, collector: Received | None) ->
 
 @pytest.fixture(scope="module")
 def traced(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Run]:
-    # The provider puts every key into everything it answers with.
-    with serving(provider_reply(" ".join(PLANTED))) as provider, serving(accept) as collector:
+    # The provider puts every key but its own into everything it answers with. An answer that
+    # holds the provider key is dropped (tests/unit/test_key_in_answer.py), so it cannot be echoed
+    # here. The prompt still carries it. None may reach a span, log, cache row or Passport.
+    echoed = " ".join(key for key in PLANTED if key != PROVIDER_KEY)
+    with serving(provider_reply(echoed)) as provider, serving(accept) as collector:
         yield run_gateway(tmp_path_factory.mktemp("traced"), provider, collector)
 
 

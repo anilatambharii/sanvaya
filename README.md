@@ -3,8 +3,10 @@
 A self-hosted, open source control layer for AI models, by Ambharii Labs. Built on
 [Keelgate](https://github.com/anilatambharii/keelgate).
 
-> **Alpha, under development. Tried live against Anthropic, Gemini and one local Ollama server, on one day each. OpenAI
-> itself and other servers are untested. Do not use it in production.** See [live tests](docs/LIVE_TESTS.md).
+> **Alpha, under development. Tried live against Anthropic, Gemini and one local Ollama server, on
+> one day each. OpenAI itself and other servers are untested. No one other than its author has
+> reviewed the code. Do not use it in production.** See [live tests](docs/LIVE_TESTS.md) and
+> [status](docs/STATUS.md).
 
 ## What works today
 
@@ -43,6 +45,10 @@ A self-hosted, open source control layer for AI models, by Ambharii Labs. Built 
   Claude and Gemini models only, and the approval step only with a simulated model. See [Agent runs](docs/AGENTS.md) and
   [the example](examples/agents/refunds/README.md).
 - Client keys protect everything under `/v1`.
+- **Limits on slow and many clients:** a request that takes too long to arrive is cut off with a
+  `408` (20 seconds for the headers, 120 for the body), and open connections are capped at 1000.
+  Both are settings, tested on loopback only. A client that does not read its answer is not limited.
+  See [the threat model](docs/THREAT_MODEL.md), T12.
 - **HTTPS:** the server can serve HTTPS itself (TLS 1.2 or later) or run behind a TLS proxy.
   Plain HTTP is allowed on loopback only, or between a proxy and the server in proxy mode.
 - **Local unless approved:** listening beyond this machine, or in proxy mode, needs a client key,
@@ -127,7 +133,7 @@ without it. On Windows, Git for Windows ships one in `C:\Program Files\Git\usr\b
 takes from about 2 to 10 minutes. Three tests skip on Windows, because they check POSIX file
 permissions.
 
-The HTTPS tests need the `openssl` command. They create temporary certificates for each run.
+The HTTPS tests create temporary certificates for each run.
 
 ## Security
 

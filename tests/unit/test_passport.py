@@ -539,7 +539,7 @@ def test_finish_reasons_from_a_provider_are_limited_and_redacted(recording: Reco
     answer = completion()
     answer["choices"] = [
         {"index": i, "message": {"role": "assistant", "content": "x"}, "finish_reason": reason}
-        for i, reason in enumerate([PROVIDER_KEY, "y" * 500] + ["stop"] * 40)
+        for i, reason in enumerate([CLIENT_KEY, "y" * 500] + ["stop"] * 40)
     ]
     answered(recording, json_answer(answer)).gateway.chat()
     reasons = recording.passport()["stopped"]["finish_reasons"]
@@ -550,12 +550,28 @@ def test_finish_reasons_from_a_provider_are_limited_and_redacted(recording: Reco
 def test_an_answer_that_holds_a_key_is_not_cached(
     write_config: WriteConfig, tmp_path: Path
 ) -> None:
+    # A client key, which the provider does not hold: it is passed on, but never cached.
+    recording = Recording(write_config, tmp_path, routes=[route("m", cache={"ttl_seconds": 60})])
+    echoed = json_answer(completion(f"your key is {CLIENT_KEY}"))
+    answered(recording, echoed, json_answer(completion()))
+    first, second = recording.gateway.chat(), recording.gateway.chat()
+    assert CLIENT_KEY in first.text  # the client gets what the provider sent
+    assert second.headers["x-sanvaya-cache"] == "miss"
+    assert CLIENT_KEY.encode() not in b"".join(
+        file.read_bytes() for file in tmp_path.glob("gateway.db*")
+    )
+
+
+def test_an_answer_that_holds_the_provider_key_is_dropped_and_not_cached(
+    write_config: WriteConfig, tmp_path: Path
+) -> None:
     recording = Recording(write_config, tmp_path, routes=[route("m", cache={"ttl_seconds": 60})])
     echoed = json_answer(completion(f"your key is {PROVIDER_KEY}"))
     answered(recording, echoed, json_answer(completion()))
     first, second = recording.gateway.chat(), recording.gateway.chat()
-    assert PROVIDER_KEY in first.text  # the client gets what the provider sent
-    assert second.headers["x-sanvaya-cache"] == "miss"
+    assert first.status_code == 502
+    assert "upstream_leaked_key" in first.text and PROVIDER_KEY not in first.text
+    assert second.status_code == 200
     assert PROVIDER_KEY.encode() not in b"".join(
         file.read_bytes() for file in tmp_path.glob("gateway.db*")
     )

@@ -2,6 +2,18 @@
 
 Sanvaya is alpha. Changes can break between 0.x releases.
 
+## Unreleased
+
+Upgrading: an exposure approval made with `0.1.0a4` is refused as not valid, because the new
+`max_connections` setting is part of what it covers. Run `sanvaya expose approve` again.
+
+- **Open connections are capped** by `server.max_connections` (default 1000). One more gets a
+  `503` and is closed. The cap is shared by all clients.
+- **A provider answer, or a stream event, that holds the provider key is dropped**, not passed on,
+  in the exact form and four encodings. A long error message is cut before it is searched.
+- **Revoking** records the approval's id even if the file would be refused when read. On Linux and
+  macOS, an approval file or folder owned by another user is refused.
+
 ## 0.1.0a4 - 2026-12-03 (pre-release)
 
 Published to PyPI on 2026-12-03 by trusted publishing from the tag `v0.1.0a4` (unsigned).

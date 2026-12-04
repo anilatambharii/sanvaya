@@ -23,6 +23,14 @@ def is_readable_by_others(path: Path) -> bool:
     return bool(path.stat().st_mode & (stat.S_IRGRP | stat.S_IROTH))
 
 
+def owned_by_someone_else(path: Path) -> bool:
+    """Return True if the file belongs to another user. Not checked on Windows."""
+    getuid = getattr(os, "getuid", None)
+    if getuid is None:  # Windows
+        return False
+    return bool(path.stat().st_uid != getuid())
+
+
 def is_writable_by_others(path: Path) -> bool:
     """Return True if group or other users can change the file. Not checked on Windows."""
     if os.name == "nt":
