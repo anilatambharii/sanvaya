@@ -83,6 +83,8 @@ Later:
 - A guardrail pipeline for requests and answers
 - Token optimisation, with quality tests before anything changes what a model sees
 - Basic eval replay
+- Governed skills: `SKILL.md` instructions pinned by hash and recorded in Passports (a
+  [design note](docs/design/governed-skills.md) only; nothing is built)
 
 [PLAN.md](https://github.com/anilatambharii/sanvaya/blob/main/PLAN.md) has the design, the milestones and the checklist that must be met before v0.1 is
 announced.
