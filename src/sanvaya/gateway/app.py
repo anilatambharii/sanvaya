@@ -24,6 +24,7 @@ from sanvaya.gateway.auth import authenticate
 from sanvaya.gateway.body import read_json_object
 from sanvaya.gateway.errors import AuthenticationError, error_response
 from sanvaya.gateway.inference import Inference
+from sanvaya.gateway.keylimit import KeyLimit
 from sanvaya.gateway.run import Runs
 from sanvaya.harness import AgentRuns
 from sanvaya.passport import NA, ExposureApproval, Passports
@@ -68,7 +69,7 @@ def _approval_of(exposure: ExposureGuard | None) -> ExposureApproval | NotApplic
     )
 
 
-def create_app(
+def create_app(  # noqa: PLR0915
     settings: Settings,
     exposure: ExposureGuard | None = None,
     *,
@@ -150,6 +151,7 @@ def create_app(
         )
 
     # The one added last runs first.
+    app.add_middleware(KeyLimit, keys=settings.client_keys)
     if exposure is not None:
         app.add_middleware(guards.Refuse, check=guards.without_approval(exposure))
     if not settings.client_keys:

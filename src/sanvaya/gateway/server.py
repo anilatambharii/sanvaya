@@ -7,6 +7,7 @@ from collections.abc import Callable
 import uvicorn
 
 from sanvaya.audit import AuditChain
+from sanvaya.config.models import TlsMode
 from sanvaya.config.settings import Settings
 from sanvaya.exposure import (
     SERVER_STOPPED,
@@ -86,6 +87,8 @@ def build_server(settings: Settings, approvals: ApprovalStore | None = None) -> 
                 server.header_timeout_seconds,
                 server.body_timeout_seconds,
                 server.max_connections,
+                0 if server.tls.mode is TlsMode.PROXY else server.max_connections_per_address,
+                server.write_timeout_seconds,
             ),
             timeout_graceful_shutdown=None if exposure is None else SHUTDOWN_GRACE_SECONDS,
         ),

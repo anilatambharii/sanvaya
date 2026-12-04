@@ -22,6 +22,7 @@ class ExposedKey(StrictModel):
     team: str
     routes: tuple[str, ...]  # every route the key can use, spelled out
     agents: tuple[str, ...]  # every agent the key can run
+    max_concurrent_requests: int | None = None
 
 
 class ExposedAgent(StrictModel):
@@ -85,6 +86,7 @@ def surface_of(settings: Settings) -> Surface:
             team=key.team,
             routes=tuple(sorted(every_route if key.routes is None else key.routes)),
             agents=tuple(sorted(key.agents)),
+            max_concurrent_requests=key.max_concurrent,
         )
         for key in settings.client_keys
     )

@@ -26,6 +26,7 @@ class ClientKey:
     digest: bytes
     routes: frozenset[str] | None  # None means every route
     agents: frozenset[str]  # none unless listed
+    max_concurrent: int | None = None  # requests at once; None means no limit
 
 
 @dataclass(frozen=True)
@@ -189,7 +190,14 @@ class _Resolver:
             self._client_secrets.append(secret)
             routes = None if item.routes is None else frozenset(item.routes)
             keys.append(
-                ClientKey(item.name, item.team, digest_key(value), routes, frozenset(item.agents))
+                ClientKey(
+                    item.name,
+                    item.team,
+                    digest_key(value),
+                    routes,
+                    frozenset(item.agents),
+                    item.max_concurrent_requests,
+                )
             )
         return tuple(keys)
 

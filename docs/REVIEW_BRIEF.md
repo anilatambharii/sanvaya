@@ -71,9 +71,10 @@ From the threat model; each has an id there.
 
 ## Known gaps: please do not spend time on these
 
-- **No per-client connection limit, and no limit on a client that does not read its response**
-  (T12). Slow *requests* are cut off, and open connections are capped, by `gateway/timeouts.py`.
-  That code is new and unreviewed, so you are welcome to try to get around it.
+- **Many addresses together, a slow but steady reader, and rate limits** (T12). Slow *requests*
+  are cut off, open connections are capped in all and for each address, and a client that stops
+  reading is dropped, in `gateway/timeouts.py`; a key may cap its running requests in
+  `gateway/keylimit.py`. That code is new and unreviewed, so you are welcome to try to get around it.
 - **An approval is a plain file** (T15). A program running as the same user can forge it. Signed
   approvals are planned.
 - **A provider that returns your key in a form we do not search for** (reversed, split, hex) is
