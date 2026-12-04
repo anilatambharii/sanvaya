@@ -43,8 +43,9 @@ Details and what each check showed: [LIVE_TESTS.md](LIVE_TESTS.md).
   client that sends a request too slowly is cut off with a `408` (20 seconds for headers, 120 for
   the body), open connections are capped (1000 in all, 100 for each address, except behind a
   proxy), a client that stops reading is dropped after 60 seconds, and a client key may cap its
-  running requests. All are settable and tested on loopback only. Put a proxy with limits in front
-  of any server others can reach.
+  running requests. All are settable. The time limits, the connection caps and the write limit are
+  tested with real sockets on loopback only; the per-key cap is tested with a fake application, not
+  over a network. Put a proxy with limits in front of any server others can reach.
 - A provider answer or stream event that holds the provider key, as it is or URL-encoded, JSON-escaped
   or in base64, is dropped with the error `upstream_leaked_key`. A key altered in other ways (reversed,
   split, hexadecimal) is passed on. Tested against simulated providers only. See
