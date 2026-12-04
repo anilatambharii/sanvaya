@@ -2,7 +2,7 @@
 
 Sanvaya is alpha. Changes can break between 0.x releases.
 
-## Unreleased
+## 0.1.0a4 - 2026-12-03 (pre-release)
 
 Upgrading: an exposure approval made with `0.1.0a3` is refused as not valid, because the new
 settings below are part of what it covers. Run `sanvaya expose approve` again.
