@@ -71,8 +71,9 @@ From the threat model; each has an id there.
 
 ## Known gaps: please do not spend time on these
 
-- **No read timeout or connection limit** (T12). A client that sends half a request can hold a
-  connection open, even before its key is checked. This is the largest known gap.
+- **No limit on the number of connections, and none on a client that does not read its response**
+  (T12). Slow *requests* are now cut off by `gateway/timeouts.py`; that code is new and unreviewed,
+  so you are welcome to try to get around it. This is still the largest known gap.
 - **An approval is a plain file** (T15). A program running as the same user can forge it. Signed
   approvals are planned.
 - **A provider that returns your key inside a successful answer** is not detected (T17).

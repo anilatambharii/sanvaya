@@ -39,8 +39,10 @@ Details and what each check showed: [LIVE_TESTS.md](LIVE_TESTS.md).
 - **Four reviews so far, all by AI agents, none independent.** No person other than the author has
   reviewed the code. Do not say "audited", "reviewed" or "secure" without that qualifier.
 - Private vulnerability reporting is on: see [SECURITY.md](../SECURITY.md).
-- **Largest known gap:** no read timeout or connection limit, so a client that sends half a request
-  can tie a server up. Put a proxy with timeouts in front of any server others can reach.
+- **Largest known gap:** no limit on the number of connections, and none on a client that does not
+  read its response. A client that sends a request too slowly is now cut off with a `408`
+  (20 seconds for headers, 120 for the body, both settable), tested on loopback only. Put a proxy
+  with limits in front of any server others can reach.
 - Nothing listens beyond the local machine unless a person approves it at a terminal. That approval
   is a file; a program running as the same user could forge it (signed approvals are planned).
 
