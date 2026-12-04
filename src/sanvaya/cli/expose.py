@@ -114,35 +114,58 @@ def approve(settings: Settings, store: ApprovalStore) -> int:
         return 1
 
 
+def plain(text: str) -> str:
+    """Show a name from the configuration without letting its control characters act.
+
+    A route name may hold any non-space character, including an escape that a terminal obeys. An
+    approver must see what the file says, not what a terminal makes of it.
+    """
+    return "".join(ch if ch.isprintable() else f"\\x{ord(ch):02x}" for ch in text)
+
+
 def _show(surface: Surface) -> None:
     out("You are about to allow this server to be reached beyond this machine.")
     out("")
-    out(f"  machine:     {surface.machine}")
+    out(plain(f"  machine:     {surface.machine}"))
     out(f"  listens on:  {listen_address(surface.host, surface.port)}")
     out(f"  tls mode:    {surface.tls_mode}")
     if surface.certificate_sha256 is not None:
         out(f"  certificate: SHA-256 {surface.certificate_sha256}")
     for key in surface.client_keys:
-        out(f"  client key:  {key.name} (team {key.team}), routes: {', '.join(key.routes)}")
+        out(plain(f"  client key:  {key.name} (team {key.team}), routes: {', '.join(key.routes)}"))
         if key.agents:
-            out(f"               may run agents: {', '.join(key.agents)}")
+            out(plain(f"               may run agents: {', '.join(key.agents)}"))
     for agent in surface.agents:
         verifier = (
             "" if agent.verifier_route is None else f", verifier route {agent.verifier_route}"
         )
-        out(f"  agent:       {agent.name}, route {agent.route}{verifier}")
-        out(f"               may be granted: {', '.join(agent.capabilities)}")
+        out(plain(f"  agent:       {agent.name}, route {agent.route}{verifier}"))
+        out(plain(f"               may be granted: {', '.join(agent.capabilities)}"))
     out("")
-    out("  This approval also covers the settings of every provider, route and agent, and the")
-    out("  request size limit, so a change to any of them needs a new approval:")
+    out("  This approval also covers the settings of every provider, route and agent, the")
+    out("  request size limit, and the store, prices, budgets, Passport mode and telemetry,")
+    out("  so a change to any of them needs a new approval:")
     out(f"    providers {surface.providers_sha256[:12]}, routes {surface.routes_sha256[:12]},")
-    out(f"    limits {surface.server_limits_sha256[:12]}")
+    out(f"    limits {surface.server_limits_sha256[:12]}, other {surface.settings_sha256[:12]}")
     out("  It does not cover a key's secret value, the code that an agent's tools run, or the")
     out("  text of a policy file.")
     out("")
+    _warn_about_mode(surface)
     out("Sanvaya cannot tell whether this address can be reached from the internet, and it")
     out("does not see firewalls, tunnels, port forwards or proxies. Check them yourself.")
     out("")
+
+
+def _warn_about_mode(surface: Surface) -> None:
+    if surface.tls_mode == "builtin":
+        out("Warning: this server has no time limit on a slow or half-sent request, so anyone")
+        out("who can reach the port can tie it up (known gap, see the threat model, T12).")
+        out("")
+    elif surface.tls_mode == "proxy":
+        out("Warning: in proxy mode Sanvaya speaks plain HTTP and trusts the proxy you run in")
+        out("front of it to add HTTPS. This approval does not cover that proxy, and the same")
+        out("gap about slow requests applies (threat model, T1, T2 and T12).")
+        out("")
 
 
 def _ask_and_save(surface: Surface, store: ApprovalStore, chain: AuditChain | None) -> int:

@@ -542,3 +542,60 @@ def test_the_approval_prompt_shows_agents_and_what_else_is_covered(
     assert "agent:       refunds, route fast" in shown
     assert "may be granted: orders:read" in shown
     assert "does not cover a key's secret value" in shown
+
+
+_PRICE = {
+    "provider": "openai",
+    "model": "model-a",
+    "input_usd_per_million": 1,
+    "output_usd_per_million": 2,
+}
+_BUDGET = {"name": "cap", "route": "fast", "period": "total", "limit_usd": 5}
+
+
+def _spending(tmp_path: Path, **changes: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "routes": [{"model": "fast", "targets": [{"provider": "openai", "model": "model-a"}]}],
+        "store": {"sqlite_path": str(tmp_path / "s.db")},
+        "prices": [_PRICE],
+        "budgets": [_BUDGET],
+        "passports": {"content": "hash_only"},
+        "telemetry": {"traces_url": "https://collector.example/v1/traces"},
+    }
+    return {**base, **changes}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda t: {"budgets": []},
+        lambda t: {"budgets": [{**_BUDGET, "limit_usd": 5000}]},
+        lambda t: {"prices": [{**_PRICE, "input_usd_per_million": 0}]},
+        lambda t: {"passports": {"content": "redacted"}},
+        lambda t: {"telemetry": {"traces_url": "https://elsewhere.example/v1/traces"}},
+        lambda t: {"store": {"sqlite_path": str(t / "other.db")}},
+    ],
+    ids=["budget-removed", "budget-raised", "price-zeroed", "passports", "telemetry", "store"],
+)
+def test_spending_passports_telemetry_and_store_void_the_approval(
+    change: Any, write_config: WriteConfig, state_dir: Path, tmp_path: Path
+) -> None:
+    store = store_for(state_dir, tmp_path)
+    grant(store, surface_of(exposed(write_config, **_spending(tmp_path))))
+    changed = _spending(tmp_path, **change(tmp_path))
+    verdict = store.check(surface_of(exposed(write_config, **changed)), NOW)
+    assert verdict.problem is not None
+    assert "settings_sha256" in verdict.problem
+
+
+def test_pointing_a_key_at_another_secret_voids_the_approval(
+    write_config: WriteConfig, state_dir: Path, tmp_path: Path
+) -> None:
+    # Rotating a value is free (see above), but a different place to read the secret is a change.
+    store = store_for(state_dir, tmp_path)
+    grant(store, surface_of(exposed(write_config)))
+    env = {**ENV, "OTHER_KEY": CLIENT_KEY}
+    entry = client_key_entry(secret={"env": "OTHER_KEY"})
+    changed = load_settings(write_config(server=PROXY, client_keys=[entry]), env)
+    verdict = store.check(surface_of(changed), NOW)
+    assert verdict.problem is not None and "settings_sha256" in verdict.problem

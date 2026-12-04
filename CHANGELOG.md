@@ -2,6 +2,25 @@
 
 Sanvaya is alpha. Changes can break between 0.x releases.
 
+## Unreleased
+
+Changes since `0.1.0a2`, from a fourth AI review (one fresh agent as an outside reviewer; **still not
+a review by someone other than the author**) and from live tests.
+
+Upgrading: an exposure approval made with `0.1.0a2` is refused as not valid. Run
+`sanvaya expose approve` again.
+
+- An exposure approval now also covers the `store`, `prices`, `budgets`, `passports` and
+  `telemetry` settings, the secrets file name, and where each client key's secret is read from.
+  Before, removing a hard budget or zeroing a price left an approval valid.
+- The approve prompt shows control characters in route and agent names as `\xNN`, and warns about
+  `builtin` and `proxy` modes.
+- Documentation: `docs/CONFIG.md` now says what an approval covers, and that approvals also go into
+  the audit chain when a store is set.
+- Live tests, with scripts under `tests/live/`: Gemini (14 of 14 checks, free-tier key) and a local
+  Ollama server through `openai_compatible` (8 of 8). See [live tests](docs/LIVE_TESTS.md). OpenAI
+  itself is not live-tested.
+
 ## 0.1.0a2 - 2026-12-03 (pre-release)
 
 Published to PyPI on 2026-12-03 by trusted publishing from the tag `v0.1.0a2` (unsigned).

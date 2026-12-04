@@ -106,10 +106,13 @@ An approval covers:
 - the certificate file, in `builtin` mode
 - each client key's name, team, the routes it may use and the agents it may run. Adding a route
   changes this for a key that may use every route
-- each agent's name, route, verifier route and capabilities
+- each agent's name, route, verifier route and capabilities, and every other setting of each agent
+- every provider and route setting, and the request size limit
+- the `store`, `prices`, `budgets`, `passports` and `telemetry` settings, the name of the secrets
+  file, and where each client key's secret is read from (the reference, not the value)
 
-If any of these changes, run `approve` again. It does **not** cover provider settings, route targets
-or the value of a client key.
+If any of these changes, run `approve` again. It does **not** cover the value of a client key (so a
+key can be rotated), the code that an agent's tools run, or the text of a policy file.
 
 A running server checks its approval about once a second. When the approval expires or is revoked,
 the server refuses new requests and shuts down. Requests already in progress get up to 5 seconds.
@@ -125,7 +128,8 @@ host name needs a new approval.
 
 **The log.** `exposure.log` in the same folder gets a line for each approval and revocation, and for
 each approved server start and each stop caused by an approval ending. It is a plain file that can
-be edited. Linking it to the audit chain and to Agent Passports is **planned**.
+be edited. When a `store` is configured, the same events are also written to the audit chain, which
+cannot be edited without a break showing. Linking them to Agent Passports is **planned**.
 
 **What an approval does not prove.** It stops accidents and unattended scripts. It is **not proof
 that a person acted**. A program running as your user, including an AI agent, could imitate a
