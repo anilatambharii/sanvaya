@@ -79,7 +79,8 @@ announced.
 
 ## Try it from source
 
-Sanvaya is not on PyPI. You need Python 3.11 or later and [uv](https://docs.astral.sh/uv/).
+Sanvaya is an alpha on PyPI (`pip install --pre sanvaya`). To read or change the code, run it from
+source. You need Python 3.11 or later and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 git clone https://github.com/anilatambharii/sanvaya.git
@@ -141,7 +142,7 @@ a person other than the author, so it has not been independently reviewed.
 
 [Architecture](docs/ARCHITECTURE.md), [configuration](docs/CONFIG.md),
 [agent runs](docs/AGENTS.md), [Agent Passport](docs/PASSPORT.md),
-[releasing](docs/RELEASING.md), [status: what can be said today](docs/STATUS.md), [live tests](docs/LIVE_TESTS.md)
+[releasing](docs/RELEASING.md), [a brief for an outside security reviewer](docs/REVIEW_BRIEF.md), [status: what can be said today](docs/STATUS.md), [live tests](docs/LIVE_TESTS.md)
 and the [changelog](CHANGELOG.md).
 
 ## License

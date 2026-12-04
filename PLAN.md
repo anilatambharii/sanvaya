@@ -446,6 +446,7 @@ publishes nothing. Checked here: the wheel builds, `twine check --strict` passes
 `/v1/models` answering. **Not checked:** the publish job itself, which needs the PyPI setup in
 [docs/RELEASING.md](docs/RELEASING.md). `sanvaya` was not on PyPI on 2026-12-02, which does not
 reserve it. **None of the launch gates in section 11 is done.** No tag has been made.
+*(That was true on 2026-12-02. On 2026-12-03 the PyPI setup was done and three alpha pre-releases were published; see the status table in section 11.)*
 
 **Local limits:** this machine has Python 3.11.0 and `uv`, but no Docker, OPA or `make` on the path.
 Collector and Jaeger checks can only run in CI unless you install Docker.
