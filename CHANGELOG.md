@@ -4,6 +4,8 @@ Sanvaya is alpha. Changes can break between 0.x releases.
 
 ## 0.1.0a7 - 2026-12-04 (pre-release)
 
+Published to PyPI on 2026-12-04 by trusted publishing from the tag `v0.1.0a7` (unsigned).
+
 Upgrading: nothing in an exposure approval changed, so an approval made with `0.1.0a6` still holds.
 
 - **`sanvaya models check`** asks each provider for its list of models and names the models in
