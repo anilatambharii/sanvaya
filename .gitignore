@@ -226,3 +226,18 @@ __marimo__/
 *.pem
 *.key
 secrets.yaml
+
+# Sanvaya: private and confidential files. Never commit them. Product context, strategy and notes
+# live outside this public repository (or in a private one). Ignoring only keeps a file that is
+# not yet tracked from being added by mistake; it does not hide anything already committed.
+SANVAYA_CONTEXT*.md
+*.private.md
+*.confidential.md
+/private/
+/confidential/
+# Local secrets and the folders that held test keys
+sanvaya_secrets/
+sanvaya_live.yaml
+*.secrets.yaml
+# Claude Code local settings and session files
+.claude/
