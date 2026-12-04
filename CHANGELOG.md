@@ -2,7 +2,9 @@
 
 Sanvaya is alpha. Changes can break between 0.x releases.
 
-## Unreleased
+## 0.1.0a7 - 2026-12-04 (pre-release)
+
+Upgrading: nothing in an exposure approval changed, so an approval made with `0.1.0a6` still holds.
 
 - **`sanvaya models check`** asks each provider for its list of models and names the models in
   your configuration that are not in it, so that a withdrawn or mistyped model is found before a
