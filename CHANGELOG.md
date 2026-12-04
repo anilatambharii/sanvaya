@@ -4,6 +4,8 @@ Sanvaya is alpha. Changes can break between 0.x releases.
 
 ## 0.1.0a5 - 2026-12-03 (pre-release)
 
+Published to PyPI on 2026-12-03 by trusted publishing from the tag `v0.1.0a5` (unsigned).
+
 Upgrading: an exposure approval made with `0.1.0a4` is refused as not valid, because the new
 `max_connections` setting is part of what it covers. Run `sanvaya expose approve` again.
 
