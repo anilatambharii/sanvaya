@@ -132,5 +132,4 @@ were tried live against Anthropic, and nothing else. See [live tests](docs/LIVE_
   terminal, and `verifier_runs` limits a model verifier to a proposed answer.
 - **M7:** the security policy, architecture notes and release workflow.
 
-See [PLAN.md](PLAN.md) for what is planned and not built, and the launch checklist that must be met
-before v0.1 is announced.
+The README lists what is planned and not built. `v0.1.0` has not been announced.

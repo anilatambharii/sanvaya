@@ -1,7 +1,7 @@
 # Architecture
 
 This page describes what is built, as of milestone M7 and the later fixes in the changelog. For what is planned, see
-[PLAN.md](../PLAN.md). Where this page and the code disagree, the code is right, and please open an
+the Planned list in the [README](../README.md). Where this page and the code disagree, the code is right, and please open an
 issue.
 
 Sanvaya is one Python process. It has no queue, no separate worker and no database server. It is
@@ -62,7 +62,7 @@ POST /v1/agent-runs/{id}/resume -> the loop continues from its checkpoint
 - There is no HTTP route that approves. A person decides at an interactive terminal.
 - A run is one trace, even across a resume. Each start or resume gets its own Passport revision.
 - `sanvaya passport replay` replays a finished run from its checkpoints. It re-runs no model and no
-  policy (Keelgate gap K12 in [PLAN.md](../PLAN.md)).
+  policy (a known Keelgate gap, K12).
 
 See [Agent runs](AGENTS.md).
 

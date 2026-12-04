@@ -69,25 +69,18 @@ Later:
 - Budgets for an agent as such, runs in the background and approval over a signed channel
 - Self-healing actions
 - Online evals and a judge library
-- Compliance packs
 - IDE extensions
-- A dashboard
-- A managed cloud
-- Single sign-on and role-based access
 - A semantic cache
 - Postgres as a store
 - The OpenAI Responses API and the Anthropic Messages API for clients
 - A published container image
 - Signed exposure approvals
-- Managed shared memory
 - A guardrail pipeline for requests and answers
 - Token optimisation, with quality tests before anything changes what a model sees
 - Basic eval replay
-- Governed skills: `SKILL.md` instructions pinned by hash and recorded in Passports (a
-  [design note](docs/design/governed-skills.md) only; nothing is built)
 
-[PLAN.md](https://github.com/anilatambharii/sanvaya/blob/main/PLAN.md) has the design, the milestones and the checklist that must be met before v0.1 is
-announced.
+This list is not a commitment or a schedule. The [changelog](CHANGELOG.md) records what has shipped,
+and [status](docs/STATUS.md) says what can be claimed today.
 
 ## Try it from source
 

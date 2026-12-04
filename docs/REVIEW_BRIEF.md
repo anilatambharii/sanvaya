@@ -9,7 +9,7 @@ look, what we already know and how to tell us.
 Sanvaya is an open-source (Apache-2.0) server that sits between applications and AI providers. It
 holds provider keys, so a flaw in it can leak them. It is an alpha. **Nobody other than its author
 has reviewed the code.** Four AI-agent reviews have been done, and we do not count them: they are
-the author's tools. Our own launch gate (L5 in [PLAN.md](../PLAN.md)) needs a person who is not
+the author's tools. Our own launch gate (L5 in the maintainer's launch checklist) needs a person who is not
 the author to read at least the key handling and the exposure approval. That person is you.
 
 ## What we ask
