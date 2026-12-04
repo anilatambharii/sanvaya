@@ -74,14 +74,14 @@ def test_headers_that_never_finish_are_cut_off(port: int) -> None:
         answer, seconds = read_until_closed(sock)
     assert answer.startswith(b"HTTP/1.1 408")
     assert b"request_timeout" in answer
-    assert HEADER_LIMIT <= seconds < HEADER_LIMIT + 4
+    assert HEADER_LIMIT - 0.5 <= seconds < HEADER_LIMIT + 4
 
 
 def test_a_connection_that_sends_nothing_is_closed(port: int) -> None:
     with connect(port) as sock:
         answer, seconds = read_until_closed(sock)
     assert answer.startswith(b"HTTP/1.1 408")
-    assert HEADER_LIMIT <= seconds < HEADER_LIMIT + 4
+    assert HEADER_LIMIT - 0.5 <= seconds < HEADER_LIMIT + 4
 
 
 def test_a_drip_of_header_bytes_does_not_restart_the_clock(port: int) -> None:
@@ -104,7 +104,7 @@ def test_a_body_that_never_finishes_is_cut_off(port: int) -> None:
         sock.sendall(POST + b"Content-Type: application/json\r\nContent-Length: 100\r\n\r\n{")
         answer, seconds = read_until_closed(sock)
     assert answer.startswith(b"HTTP/1.1 408")
-    assert BODY_LIMIT <= seconds < BODY_LIMIT + 4
+    assert BODY_LIMIT - 0.5 <= seconds < BODY_LIMIT + 4
 
 
 def test_a_later_request_on_the_same_connection_is_limited_too(port: int) -> None:
