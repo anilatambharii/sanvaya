@@ -121,7 +121,7 @@ def test_one_trace_with_a_span_for_each_attempt(
     passport = recording.passport(response)
     assert passport["replay"]["trace_id"] == f"{root.context.trace_id:032x}"
     resource = dict(root.resource.attributes)
-    assert (resource["service.name"], resource["service.version"]) == ("sanvaya", "0.1.0a2")
+    assert (resource["service.name"], resource["service.version"]) == ("sanvaya", "0.1.0a3")
 
 
 def test_a_failed_request_marks_the_trace(

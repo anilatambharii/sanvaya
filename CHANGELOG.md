@@ -2,7 +2,7 @@
 
 Sanvaya is alpha. Changes can break between 0.x releases.
 
-## Unreleased
+## 0.1.0a3 - 2026-12-03 (pre-release)
 
 Changes since `0.1.0a2`, from a fourth AI review (one fresh agent as an outside reviewer; **still not
 a review by someone other than the author**) and from live tests.
