@@ -50,17 +50,57 @@ handled both as designed.
 - **Other Claude models,** including Opus.
 - **Many calls at once,** and the exposure and HTTPS modes.
 
+## Gemini: tried on 2026-12-03
+
+Script: [tests/live/gemini_live.py](../tests/live/gemini_live.py). Like the Anthropic one, it is not
+part of the test suite or CI. It starts Sanvaya on this machine only, with a hard budget on each
+route, and needs `SANVAYA_LIVE=1` and a secrets file with `gemini_key`.
+
+**Models:** `gemini-3.5-flash-lite` for chat and for agent runs, and `gemini-embedding-001` for
+embeddings. The key was a free-tier key from Google AI Studio with no billing account. Sanvaya's
+prices for the budget guard are placeholders, not Gemini's price list, so the "spend" it recorded
+(about 0.03 cents) is not a charge. Google's own usage page is the authority.
+
+**Result:** 14 of 14 checks passed on the last run. **The first run failed 8 of 14** because the
+default model in our script, `gemini-2.5-flash-lite`, answered 404, "no longer available to new
+users". That was our choice of model, not Sanvaya; Sanvaya passed Google's message on as it should.
+The embeddings check passed in that run.
+
+| Check | What it showed |
+|---|---|
+| Models listed | The aliases appear |
+| Chat | An answer, with token usage reported |
+| System message, `max_tokens` and `stop` | Accepted and answered |
+| `temperature` | Passed on and accepted by Gemini |
+| Streaming | Chunks, a final `[DONE]`, and usage |
+| Unknown alias | Refused by Sanvaya, 404 |
+| A refusal from Gemini (unknown model) | Passed on as `upstream_refused`, with no key in it |
+| Function tools | The model asked for a tool, and used the result in its answer |
+| Embeddings | Two vectors of 3072 numbers from `batchEmbedContents` |
+| Agent run, no approval needed | Finished in 3 steps. Its Passport verified and its replay matched |
+| Agent run needing approval | Stopped with `approval_pending`, and its Passport verified |
+| Spend | A record for each call, with the token counts |
+| Keys | No copy of the key in any file the run wrote (20 files), including the log and the database |
+
+### Gemini: not tried
+
+- **Approving a request and resuming** with a live model, as for Anthropic.
+- **Rate limits (429), server errors, retries and fallback, and a stream that fails halfway.**
+- **Images, long outputs, other Gemini models, many calls at once, and the paid tier.**
+- **Free-tier terms:** Google may use free-tier prompts to improve its products. The test prompts
+  were made up.
+
 ## Clients
 
 | Client | Version | Against what |
 |---|---|---|
 | OpenAI Python SDK | 3.60.0 (the version in `uv.lock`) | Sanvaya, over HTTP and over HTTPS, with **simulated** providers |
-| `httpx` | 0.28.1 | Sanvaya with **live** Anthropic, in the script above |
+| `httpx` | 0.28.1 | Sanvaya with **live** Anthropic and Gemini, in the scripts above |
 
 **No app, IDE, coding agent or chat interface has been tried**, so none is named in these docs. Do
 not assume one works because it speaks the OpenAI format.
 
 ## Not tried at all
 
-- **OpenAI, OpenAI-compatible servers and Gemini** against live services.
+- **OpenAI and OpenAI-compatible servers** against live services.
 - **Any real app or IDE.**
