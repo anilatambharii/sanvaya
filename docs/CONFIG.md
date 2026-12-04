@@ -38,14 +38,17 @@ A secret must be printable ASCII without spaces at either end.
 | `header_timeout_seconds` | `20` | How long a client may take to send the request line and headers, from 1 to 300. A slower client gets a `408` and is disconnected. This applies before any key is checked |
 | `body_timeout_seconds` | `120` | How long a client may take to send the whole body once the headers are in, from 1 to 3600. Raise it with `max_request_bytes` if clients on slow links send large bodies |
 | `max_connections` | `1000` | Connections open at once, from 1 to 100000. One more gets a `503` and is closed |
+| `max_connections_per_address` | `100` | Connections open at once from one address, from 1 to 100000, so that one client cannot use up `max_connections`. Not applied in `proxy` mode, where every connection comes from the proxy: limit them there |
+| `write_timeout_seconds` | `60` | How long a client may leave its output buffer full, which means it is not reading, from 1 to 3600. After that it is disconnected |
 | `tool_state.ttl_seconds` | `3600` | How long [tool conversation data](#tool-use-with-claude-and-gemini) is kept after its last use, from 60 to 86400 |
 | `tool_state.max_bytes_per_team` | `16777216` (16 MiB) | How much of it each team may hold, from 1 MiB to 1 GiB |
 
-The two timeouts and the connection limit do not apply to a response, to a stream being sent, or
-to a connection that is idle between requests (Uvicorn closes that after 5 seconds). A client that
-does not read its response is not limited, and the connection limit is one number for all clients,
-so one client can use it up. A proxy with its own limits is still wise for any server that others
-can reach. Changing these settings changes the [exposure approval](#exposure-approval).
+The two read timeouts do not apply to a response, to a stream being sent, or to a connection that
+is idle between requests (Uvicorn closes that after 5 seconds). The address limit counts the
+address of the other end of the connection, so many clients behind one network address (or one
+NAT) share a limit. Addresses are not trusted from headers. A client that reads, but very slowly,
+is not limited. A proxy with its own limits is still wise for any server that others can reach.
+Changing these settings changes the [exposure approval](#exposure-approval).
 
 Relative paths start from the folder that holds `sanvaya.yaml`. `~` means your home folder.
 
@@ -167,6 +170,7 @@ Keys that your applications send as `Authorization: Bearer <key>`. They are not 
 | `secret` | Secret reference. At least 32 characters. Use a random value, for example from `openssl rand -hex 32` |
 | `routes` | Optional list of routes the key may use. Leave it out to allow all |
 | `agents` | Optional list of [agents](AGENTS.md) the key may run. **Leave it out to allow none.** This is the reverse of `routes`, because an agent's tools can change things |
+| `max_concurrent_requests` | Optional, from 1 to 100000: how many requests this key may have running at once. One more gets a `429` (`too_many_concurrent_requests`) with `Retry-After: 1`. A request counts until its answer, or its stream, has been sent. Unset means no limit |
 
 With no client keys, Sanvaya listens on loopback only and does not ask for a key. It then refuses
 requests that name a non-loopback host, and requests from web pages on other machines. Other users

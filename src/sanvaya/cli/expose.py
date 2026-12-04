@@ -158,15 +158,15 @@ def _show(surface: Surface) -> None:
 
 def _warn_about_mode(surface: Surface) -> None:
     if surface.tls_mode == "builtin":
-        out("Warning: this server limits how many connections are open and how long a request")
-        out("takes to arrive, but not a client that does not read its answer, so anyone who")
-        out("can reach the port can still tie up some of it (threat model, T12). Put limits")
-        out("in front of it if others can reach it.")
+        out("Warning: this server limits connections (in all and for each address), how long a")
+        out("request takes to arrive and a client that stops reading. Many addresses together,")
+        out("or a slow reader, can still tie up some of it (threat model, T12). Put limits in")
+        out("front of it if others can reach it.")
         out("")
     elif surface.tls_mode == "proxy":
         out("Warning: in proxy mode Sanvaya speaks plain HTTP and trusts the proxy you run in")
-        out("front of it to add HTTPS. This approval does not cover that proxy, and a client")
-        out("that does not read its answer is not limited (threat model, T1, T2 and T12).")
+        out("front of it to add HTTPS. This approval does not cover that proxy, and Sanvaya")
+        out("cannot limit connections for each address behind it (threat model, T1, T2, T12).")
         out("")
 
 

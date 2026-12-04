@@ -39,10 +39,12 @@ Details and what each check showed: [LIVE_TESTS.md](LIVE_TESTS.md).
 - **Four reviews so far, all by AI agents, none independent.** No person other than the author has
   reviewed the code. Do not say "audited", "reviewed" or "secure" without that qualifier.
 - Private vulnerability reporting is on: see [SECURITY.md](../SECURITY.md).
-- **Largest known gap:** no limit for each client, and none on a client that does not read its
-  response. A client that sends a request too slowly is cut off with a `408` (20 seconds for
-  headers, 120 for the body), and open connections are capped (1000), all settable and tested on
-  loopback only. Put a proxy with limits in front of any server others can reach.
+- **Largest known gap:** no rate limit, and many addresses together can still fill the server. A
+  client that sends a request too slowly is cut off with a `408` (20 seconds for headers, 120 for
+  the body), open connections are capped (1000 in all, 100 for each address, except behind a
+  proxy), a client that stops reading is dropped after 60 seconds, and a client key may cap its
+  running requests. All are settable and tested on loopback only. Put a proxy with limits in front
+  of any server others can reach.
 - Nothing listens beyond the local machine unless a person approves it at a terminal. That approval
   is a file; a program running as the same user could forge it (signed approvals are planned).
 

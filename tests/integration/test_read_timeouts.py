@@ -201,3 +201,50 @@ def test_a_connection_beyond_the_limit_is_refused_and_a_freed_slot_is_reused(
 def test_the_connection_limit_has_bounds(value: int, write_config: WriteConfig) -> None:
     with pytest.raises(Exception, match="max_connections"):
         load_settings(write_config(server={"max_connections": value}), ENV)
+
+
+@pytest.fixture
+def per_address_port(write_config: WriteConfig, free_port: int) -> Iterator[int]:
+    server_config = {"host": "127.0.0.1", "port": free_port, "max_connections_per_address": 2}
+    server = build_server(load_settings(write_config(server=server_config), ENV))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 20
+    while not server.started:
+        assert thread.is_alive(), "the server stopped during start-up"
+        assert time.monotonic() < deadline, "the server did not start"
+        time.sleep(0.02)
+    yield free_port
+    server.should_exit = True
+    thread.join(timeout=20)
+
+
+def test_one_address_cannot_use_more_than_its_share_of_connections(per_address_port: int) -> None:
+    held = [connect(per_address_port) for _ in range(2)]
+    try:
+        for sock in held:
+            sock.sendall(b"GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            assert sock.recv(4096).startswith(b"HTTP/1.1 200")
+        with connect(per_address_port) as extra:
+            refused, _ = read_until_closed(extra)
+        assert refused.startswith(b"HTTP/1.1 503")
+        held.pop().close()
+        time.sleep(0.5)
+        assert get_health(per_address_port).startswith(b"HTTP/1.1 200")
+    finally:
+        for sock in held:
+            sock.close()
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        {"max_connections_per_address": 0},
+        {"max_connections_per_address": 100_001},
+        {"write_timeout_seconds": 0},
+        {"write_timeout_seconds": 3601},
+    ],
+)
+def test_the_new_limits_have_bounds(setting: dict[str, int], write_config: WriteConfig) -> None:
+    with pytest.raises(Exception, match=next(iter(setting))):
+        load_settings(write_config(server=setting), ENV)

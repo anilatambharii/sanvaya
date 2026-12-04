@@ -631,3 +631,13 @@ def test_an_approval_that_belongs_to_another_user_is_refused(
     monkeypatch.setattr("sanvaya.exposure.store.owned_by_someone_else", lambda _path: True)
     problem = store.check(surface, NOW).problem
     assert problem is not None and "belongs to another user" in problem
+
+
+def test_a_keys_limit_on_running_requests_voids_the_approval(
+    write_config: WriteConfig, state_dir: Path, tmp_path: Path
+) -> None:
+    store = store_for(state_dir, tmp_path)
+    grant(store, surface_of(exposed(write_config)))
+    changed = {"client_keys": [client_key_entry(max_concurrent_requests=1000)]}
+    verdict = store.check(surface_of(exposed(write_config, **changed)), NOW)
+    assert verdict.problem is not None and "client_keys" in verdict.problem

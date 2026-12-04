@@ -67,6 +67,11 @@ class ServerConfig(StrictModel):
     body_timeout_seconds: Annotated[int, Field(ge=1, le=3600)] = 120
     # Connections open at once. One more is refused with a 503 and closed.
     max_connections: Annotated[int, Field(ge=1, le=100_000)] = 1000
+    # Connections open at once from one address. Not applied in proxy mode, where every
+    # connection comes from the proxy.
+    max_connections_per_address: Annotated[int, Field(ge=1, le=100_000)] = 100
+    # How long a client may leave a full output buffer unread before it is disconnected.
+    write_timeout_seconds: Annotated[int, Field(ge=1, le=3600)] = 60
     tls: TlsConfig = TlsConfig()
     tool_state: ToolStateConfig = ToolStateConfig()
 
@@ -80,6 +85,8 @@ class ClientKeyConfig(StrictModel):
     routes: Annotated[tuple[ModelName, ...], Field(min_length=1)] | None = None
     # The agents this key may run. Unlike routes, none is allowed unless they are listed.
     agents: tuple[Name, ...] = ()
+    # How many requests this key may have running at once. Unset means no limit.
+    max_concurrent_requests: Annotated[int, Field(ge=1, le=100_000)] | None = None
 
 
 class ProviderType(StrEnum):
