@@ -6,9 +6,10 @@ person has to find out, in the system the tool talks to, and say so here.
 
 Like an approval, this is decided only at a terminal. No flag, environment variable or setting
 answers the questions, and there is no way to do it over HTTP. Sanvaya does not know who is typing:
-the name is whatever they enter, and the name of the operating system user is recorded beside it.
-The decision is written to the audit chain by Keelgate, as ``loop.reconciled``. Nothing is run
-and no operator code is loaded. After it, the run can be resumed.
+the name is whatever they enter. Keelgate writes the decision to the audit chain as
+``loop.reconciled``, with that name, and Sanvaya adds ``agent.action.settled`` with the name and
+the operating system user. Nothing is run and no operator code is loaded. After it, the run can
+be resumed.
 """
 
 import asyncio
@@ -18,7 +19,13 @@ from typing import Any
 
 from keelgate.approvals import sanitize_for_display
 from keelgate.audit import AuditLog, SqliteAuditStore
-from keelgate.loop import ActionStatus, Loop, LoopState, SqliteCheckpointStore
+from keelgate.loop import (
+    ActionStatus,
+    Loop,
+    LoopState,
+    SqliteCheckpointStore,
+    StaleCheckpointError,
+)
 from keelgate.policy import PolicyContext
 from keelgate.tools import ToolRegistry
 
@@ -31,6 +38,8 @@ from sanvaya.config.settings import agents_dir_of, store_paths
 from sanvaya.harness.runtime import CHECKPOINTS
 
 NOTE_PREFIX = "settled at a terminal by operating system user"
+# Sanvaya's own record of a settlement: who typed it and as which operating system user.
+SETTLED_ACTION = "agent.action.settled"
 
 
 class _Unused:
@@ -111,6 +120,7 @@ def _settle(
     if asked is None:
         return 1
     name, answer = asked
+    executed = answer == "yes"
     audit = AuditLog(SqliteAuditStore(audit_path))
     try:
         loop = Loop(
@@ -122,15 +132,34 @@ def _settle(
             policy_context=lambda moment: PolicyContext(as_of=moment, execution_mode="paper"),
             audit=audit,
         )
-        asyncio.run(
-            loop.reconcile(
-                state.tenant_id,
-                state.run_id,
-                action.action_id,
-                executed=answer == "yes",
-                by=name,
-                note=f"{NOTE_PREFIX} {os_user()}",
+        try:
+            asyncio.run(
+                loop.reconcile(
+                    state.tenant_id,
+                    state.run_id,
+                    action.action_id,
+                    executed=executed,
+                    by=name,
+                    note=f"{NOTE_PREFIX} {os_user()}",
+                )
             )
+        except (StaleCheckpointError, ValueError):
+            # The server resumed or changed the run while the questions were answered.
+            err("Nothing was settled: the run changed meanwhile. Look again with 'reconcile list'.")
+            return 1
+        # Keelgate's own record has the typed name but not the operating system user.
+        audit.append(
+            tenant_id=state.tenant_id,
+            event_type=SETTLED_ACTION,
+            actor=name,
+            payload={
+                "run_id": state.run_id,
+                "trace_id": state.trace_id,
+                "action_id": action.action_id,
+                "tool": action.tool,
+                "executed": executed,
+                "os_user": os_user(),
+            },
         )
     finally:
         audit.close()
@@ -149,6 +178,11 @@ def _ask(state: LoopState, action: Any) -> tuple[str, str] | None:
         # Control characters are removed: the name is kept in the audit log.
         name = sanitize_for_display(input("Your name: ")).strip()[:MAX_NAME_LENGTH]
         answer = input("Did the action happen? Type 'yes' or 'no': ").strip().lower()
+        if answer not in ("yes", "no"):
+            err("Nothing was settled: the answer must be 'yes' or 'no'.")
+            return None
+        said = "happened" if answer == "yes" else "did not happen"
+        out(f"You said that the action {said}. This cannot be undone.")
         typed = input(f"To settle it, type the action id ({action.action_id}): ").strip()
     except (EOFError, KeyboardInterrupt):
         err("\nNothing was settled.")
@@ -157,8 +191,6 @@ def _ask(state: LoopState, action: Any) -> tuple[str, str] | None:
         err("Nothing was settled.")
     elif not name:
         err("Nothing was settled: a name is required.")
-    elif answer not in ("yes", "no"):
-        err("Nothing was settled: the answer must be 'yes' or 'no'.")
     else:
         return name, answer
     return None

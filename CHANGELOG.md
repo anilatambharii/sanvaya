@@ -2,6 +2,23 @@
 
 Sanvaya is alpha. Changes can break between 0.x releases.
 
+## Unreleased
+
+Fixes from an independent review of the agent-run changes in `0.1.0a1`:
+
+- An `agent.action.closed` audit record is written only for an action that the loop's saved
+  checkpoints show it closed after a rejection or expiry, and once. Before, it was decided from
+  the approval's status after the run, so it could be written for an action that was still
+  waiting, or twice, and was lost if the resume failed. One that a failure leaves out is now
+  written by the next start or resume.
+- `sanvaya reconcile settle` adds an `agent.action.settled` audit record with the typed name and
+  the operating system user, which Keelgate's `loop.reconciled` record does not hold. It repeats
+  the answer before asking for the action id, and settles nothing if the run changed meanwhile.
+- A step that `verifier_runs: final_answer` let through unchecked is shown in the Passport as
+  `ACCEPT (not checked)`, so it no longer looks like a real check.
+- A resume whose earlier Passport cannot be read is refused with `run_record_unreadable`, and
+  nothing runs.
+
 ## 0.1.0a7 - 2026-12-04 (pre-release)
 
 Published to PyPI on 2026-12-04 by trusted publishing from the tag `v0.1.0a7` (unsigned).
