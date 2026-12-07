@@ -83,7 +83,7 @@ agents:
 | `grant.max_cost` | `100` | The most that the tools of a whole run may cost, in the cost units your tools declare. It is not money. Each start or resume gets what the earlier ones left |
 | `approval_ttl_seconds` | `86400` | How long a person has to decide. After that the request counts as refused |
 | `verifier_route` | none | A route whose model checks the answer. See `verifier_runs` |
-| `verifier_runs` | `every_step` | `every_step` asks the verifier after each step, which is another model call each time. `final_answer` asks only when the model has proposed an answer. A step with no answer is let through without a call, and the Passport records it as accepted because the verifier was not asked. Needs a `verifier_route` |
+| `verifier_runs` | `every_step` | `every_step` asks the verifier after each step, which is another model call each time. `final_answer` asks only when the model has proposed an answer. A step with no answer is let through without a call, and the Passport lists it as `ACCEPT (not checked)`. Needs a `verifier_route` |
 | `context_sources` | none | Functions that return extra context for the model. See [context](#what-the-model-is-given) |
 | `planner_max_tokens` | `1024` | The answer size asked of the model for each step |
 
@@ -180,7 +180,9 @@ approval file, can decide. Signed approvals are planned.
 An approval is for one action with exactly these arguments, and can be used once. After it is
 given, resume the run. If the request expires or is rejected, the loop closes the action as
 refused, and the model is told so. Sanvaya writes each such action to the audit chain as
-`agent.action.closed`, with the run, the action, the tool, the approval and the decision. The tool
+`agent.action.closed`, with the run, the action, the tool, the approval and the decision. It is
+written only for an action that the loop's saved state shows it closed, and once. If a failure
+leaves it out, the next start or resume of the run writes it. The tool
 gate is not called for it, so its own records and spans show nothing.
 
 ## When the outcome of an action is not known
@@ -197,8 +199,11 @@ sanvaya reconcile settle <run-id> <action-id> --team support --config sanvaya.ya
 `settle` shows the tool and its arguments with control characters removed, and asks for your name,
 whether the action happened (`yes` or `no`) and the action id. It needs an interactive terminal. No
 flag, variable or setting answers for you, and there is no way to do it over HTTP. Sanvaya does not
-know who is typing: the operating system user is recorded beside the name you enter. It loads no
-tool code and runs nothing. Keelgate writes the decision to the audit chain as `loop.reconciled`.
+know who is typing. Keelgate writes the decision to the audit chain as `loop.reconciled`, with the
+name you enter, and Sanvaya adds `agent.action.settled`, with that name and the operating system
+user. Before you type the action id it repeats your answer. If the run changes while you answer,
+for example because the server resumed it, nothing is settled and you can look again. It loads no
+tool code and runs nothing.
 The action is never run again, whichever answer you give. Then resume the run. If the action has to
 be tried afresh, the agent plans a new one with a new id.
 

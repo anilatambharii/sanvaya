@@ -658,7 +658,82 @@ def test_the_tool_cost_limit_is_for_the_whole_run_and_not_for_each_resume(
         activate(None)
 
 
+def test_the_tool_cost_of_every_earlier_start_is_counted(
+    write_config: WriteConfig, tmp_path: Path
+) -> None:
+    from agents import EXAMPLE  # noqa: PLC0415
+
+    calls = tmp_path / "calls.txt"
+    tools = tmp_path / "priced_tools.py"
+    tools.write_text(PRICED_TOOLS.format(calls=str(calls), example=str(EXAMPLE)), encoding="utf-8")
+    agent_list = agent_config(tmp_path)["agents"]
+    agent_list[0]["tools"] = f"{tools}:build_tools"
+    agent_list[0]["grant"] = {"max_cost": 200}
+    agent_list[0].setdefault("stop", {})["max_iterations"] = 20
+    gateway = AgentGateway(
+        write_config,
+        tmp_path,
+        [
+            tool_call("check_stock", {"n": 1}, call_id="stock_1"),
+            refund(120),
+            tool_call("check_stock", {"n": 2}, call_id="stock_2"),
+            refund(130, refund_id="r-2"),
+            tool_call("check_stock", {"n": 3}, call_id="stock_3"),
+            tool_call("check_stock", {"n": 4}, call_id="stock_4"),
+            say("Done."),
+        ],
+        agents=agent_list,
+    )
+    try:
+        waiting = paused_run(gateway)
+        # Rejected, so that the second refund of the same order also waits for a person.
+        decide(gateway, approve=False)
+        assert gateway.resume(waiting["id"]).json()["stop_reason"] == "approval_pending"
+        decide(gateway)
+        assert gateway.resume(waiting["id"]).json()["status"] == "completed"
+        # 60 in each of the first two starts; the third may spend 80, so one more call runs.
+        assert calls.read_text(encoding="utf-8").split() == ["1", "2", "3"]
+        third = gateway.passport(waiting["id"], 3)["allowed"]["grant"]
+        assert (third["max_cost"], third["spent_before"]) == (80, 120)
+    finally:
+        gateway.close()
+        activate(None)
+
+
+def test_a_run_whose_earlier_record_cannot_be_read_is_not_resumed(agents: Make) -> None:
+    import sqlite3  # noqa: PLC0415
+
+    gateway = agents(lookup(), refund(120), say("Refunded."))
+    waiting = paused_run(gateway)
+    decide(gateway)
+    with contextlib.closing(sqlite3.connect(gateway.database)) as db:
+        db.execute("UPDATE passports SET body = 'not json' WHERE run_id = ?", (waiting["id"],))
+        db.commit()
+    response = gateway.resume(waiting["id"])
+    assert response.status_code == 500
+    assert response.json()["error"]["code"] == "run_record_unreadable"
+    assert len(gateway.requests) == 2
+
+
 # ------------------------------------------------- an action closed by a decision
+
+
+def expire(gateway: AgentGateway, approval_id: str) -> None:
+    """Move a request's expiry into the past, as if nobody decided it in time."""
+    import sqlite3  # noqa: PLC0415
+
+    past = "2000-01-01T00:00:00+00:00"
+    with contextlib.closing(sqlite3.connect(gateway.agents_dir / "approvals.sqlite")) as db:
+        (body,) = db.execute(
+            "SELECT body FROM approvals WHERE request_id = ?", (approval_id,)
+        ).fetchone()
+        data = json.loads(body)
+        data["expires_at"] = past
+        db.execute(
+            "UPDATE approvals SET body = ?, expires_at = ? WHERE request_id = ?",
+            (json.dumps(data), past, approval_id),
+        )
+        db.commit()
 
 
 def closed_actions(gateway: AgentGateway) -> list[Any]:
@@ -683,6 +758,84 @@ def test_an_action_that_a_rejection_closes_is_written_to_the_audit_chain(agents:
         "result": "the action was closed without running",
     } | {"action_id": record.payload["action_id"]}
     assert gateway.chain.problem("platform") is None
+
+
+def test_a_resume_while_the_approval_is_still_pending_writes_nothing(agents: Make) -> None:
+    gateway = agents(lookup(), refund(120), say("The refund was not approved."))
+    waiting = paused_run(gateway)
+    again = gateway.resume(waiting["id"]).json()
+    assert again["stop_reason"] == "approval_pending"
+    assert closed_actions(gateway) == []
+    decide(gateway, approve=False)
+    gateway.resume(waiting["id"])
+    assert len(closed_actions(gateway)) == 1
+
+
+def test_a_record_is_written_only_when_the_loop_closed_the_action(
+    agents: Make, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rejection that arrives after the loop saw the approval as pending is not a closure."""
+    from sanvaya.harness import service  # noqa: PLC0415
+
+    gateway = agents(lookup(), refund(120), say("The refund was not approved."))
+    waiting = paused_run(gateway)
+    real = service.AgentRuns._write_closed
+
+    def reject_late(self: Any, *args: Any) -> None:
+        # The loop has stopped, still waiting; only now does a person reject the request.
+        if not closed_actions(gateway) and not getattr(reject_late, "done", False):
+            reject_late.done = True  # type: ignore[attr-defined]
+            decide(gateway, approve=False)
+        real(self, *args)
+
+    monkeypatch.setattr(service.AgentRuns, "_write_closed", reject_late)
+    again = gateway.resume(waiting["id"]).json()
+    assert again["stop_reason"] == "approval_pending"
+    assert closed_actions(gateway) == []
+    gateway.resume(waiting["id"])
+    assert len(closed_actions(gateway)) == 1
+
+
+def test_an_expired_request_is_written_as_closed(agents: Make) -> None:
+    gateway = agents(lookup(), refund(120), say("The request expired."))
+    waiting = paused_run(gateway)
+    expire(gateway, waiting["approval"]["id"])
+    gateway.resume(waiting["id"])
+    (record,) = closed_actions(gateway)
+    assert record.payload["decision"] == "EXPIRED"
+
+
+def test_a_closure_that_a_failure_left_out_is_written_by_the_next_resume(
+    agents: Make, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sanvaya.harness import service  # noqa: PLC0415
+
+    gateway = agents(
+        lookup(),
+        refund(120),
+        refund(150, refund_id="r-2"),
+        say("Refunded 150 instead."),
+    )
+    waiting = paused_run(gateway)
+    first_id, _ = decide(gateway, approve=False)
+    real = service.AgentRuns._write_closed
+    calls: list[int] = []
+
+    def fail_once(self: Any, *args: Any) -> None:
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError("the audit file could not be written")
+        real(self, *args)
+
+    monkeypatch.setattr(service.AgentRuns, "_write_closed", fail_once)
+    second = gateway.resume(waiting["id"]).json()
+    assert second["stop_reason"] == "approval_pending"  # the second refund waits in turn
+    assert closed_actions(gateway) == []
+    decide(gateway)
+    done = gateway.resume(waiting["id"]).json()
+    assert done["status"] == "completed"
+    (record,) = closed_actions(gateway)
+    assert (record.payload["approval_id"], record.payload["revision"]) == (first_id, 3)
 
 
 def test_an_approved_action_is_not_written_as_closed(agents: Make) -> None:
@@ -754,8 +907,8 @@ def test_the_verifier_can_be_limited_to_a_proposed_answer(
 ) -> None:
     roles, verdicts = _roles_of_a_run_with_a_lookup_first(write_config, tmp_path, "final_answer")
     assert roles == ["planner", "planner", "verifier"]
-    # The step with no answer is let through without a model call, and is recorded as such.
-    assert verdicts == ["1: ACCEPT", "2: ACCEPT"]
+    # The step with no answer is let through without a model call, and the Passport says so.
+    assert verdicts == ["1: ACCEPT (not checked)", "2: ACCEPT"]
 
 
 def test_a_proposed_answer_is_still_checked_and_can_be_turned_back(

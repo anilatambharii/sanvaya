@@ -19,6 +19,7 @@ from sanvaya.config.observability import PassportContent
 from sanvaya.config.spending import BudgetConfig
 from sanvaya.harness.recording import Recorder
 from sanvaya.harness.runtime import AgentParts
+from sanvaya.harness.verifier import NOT_CHECKED
 from sanvaya.passport.content import NOT_RECORDED, record
 from sanvaya.passport.models import (
     NA,
@@ -261,6 +262,7 @@ def _stopped(facts: Facts) -> Stopped:
         verifier=_identity(facts, "verifier"),
         verifier_verdicts=[
             f"{verdict.iteration}: {verdict.decision}"
+            + (" (not checked)" if NOT_CHECKED in verdict.reasons else "")
             for verdict in (state.verdicts if state else ())
         ],
     )

@@ -71,17 +71,28 @@ _PAUSED = frozenset(
 
 CLOSED_ACTION = "agent.action.closed"
 CLOSED_BY = "sanvaya"
-# A decision after which the loop closes the waiting action itself, without running it.
-_CLOSING = frozenset({"REJECTED", "EXPIRED"})
+# The error code with which Keelgate's loop closes an action that a person rejected or let
+# expire. It does this itself, without calling the tool gate.
+_NOT_GRANTED = "approval_not_granted"
 
 
-def _awaited(state: LoopState) -> list[tuple[str, str, str]]:
-    """The actions that were waiting for a person: id, tool and approval id."""
-    return [
-        (a.action_id, a.tool, a.approval_id)
-        for a in state.actions
-        if a.status is ActionStatus.AWAITING_APPROVAL and a.approval_id
-    ]
+def _closed_in(history: list[LoopState]) -> dict[str, tuple[str, str]]:
+    """Every action that the loop closed after a decision: action id to (tool, approval id).
+
+    It is read from the saved checkpoints, so it says what the loop did, not what an approval
+    says now. An approval can be rejected, or expire, after the loop last looked at it.
+    """
+    closed: dict[str, tuple[str, str]] = {}
+    for state in history:
+        for action in state.actions:
+            if (
+                action.status is ActionStatus.DENIED
+                and action.approval_id
+                and action.outcome is not None
+                and action.outcome.error_code == _NOT_GRANTED
+            ):
+                closed[action.action_id] = (action.tool, action.approval_id)
+    return closed
 
 
 def tenant_of(key: ClientKey | None) -> str:
@@ -350,7 +361,6 @@ class AgentRuns:
         )
         # A request that a person decided is settled by the loop itself on a resume, without
         # another call to the tool gate. So the ones it was waiting for are noted here.
-        awaited = [] if previous is None else _awaited(previous)
         for action in () if previous is None else previous.actions:
             facts.recorder.note_approval(action.approval_id)
         draft = AgentDraft(caller, facts)
@@ -379,33 +389,43 @@ class AgentRuns:
                 result = await loop.resume(tenant, run_id, stop=stop)
         except BaseException as error:
             facts.ending = Ending("internal_error", "failed", type(error).__name__)
+            # The loop may have closed an action before it failed.
+            await self._record_closed(runtime, tenant, facts)
             await self._end(runtime, tenant, facts, draft, None)
             raise
         facts.ending = _ending(result, facts.recorder)
-        await self._record_closed(runtime, tenant, facts, awaited)
+        await self._record_closed(runtime, tenant, facts)
         await self._end(runtime, tenant, facts, draft, result.state)
         return await self._view(tenant, result.state, revision, running=False)
 
-    async def _record_closed(
-        self, runtime: AgentRuntime, tenant: str, facts: Facts, awaited: list[tuple[str, str, str]]
-    ) -> None:
+    async def _record_closed(self, runtime: AgentRuntime, tenant: str, facts: Facts) -> None:
         """Write to the audit chain each action that a person's decision closed without a run.
 
         The loop closes such an action itself on a resume, and the tool gate is not called, so
-        nothing else records it. It must not stop a run's answer from being given.
+        nothing else records it. Each start or resume writes the ones that are not in the chain
+        yet, so one that a failure left out is written by the next. It must not stop a run's
+        answer from being given.
         """
         try:
-            await asyncio.to_thread(self._write_closed, runtime, tenant, facts, awaited)
+            await asyncio.to_thread(self._write_closed, runtime, tenant, facts)
         except Exception:
             logger.exception("a closed action could not be written to the audit chain")
 
-    def _write_closed(
-        self, runtime: AgentRuntime, tenant: str, facts: Facts, awaited: list[tuple[str, str, str]]
-    ) -> None:
-        for action_id, tool, approval_id in awaited:
-            request = runtime.approvals.get(tenant, approval_id)
-            if request.status.value not in _CLOSING:
+    def _write_closed(self, runtime: AgentRuntime, tenant: str, facts: Facts) -> None:
+        closed = _closed_in(self._state.checkpoints.history(tenant, facts.run_id))
+        if not closed:
+            return
+        written = {
+            record.payload.get("action_id")
+            for record in self._state.audit.records(tenant)
+            if record.event_type == CLOSED_ACTION
+            and isinstance(record.payload, dict)
+            and record.payload.get("run_id") == facts.run_id
+        }
+        for action_id, (tool, approval_id) in closed.items():
+            if action_id in written:
                 continue
+            request = runtime.approvals.get(tenant, approval_id)
             self._state.audit.append(
                 tenant_id=tenant,
                 event_type=CLOSED_ACTION,
@@ -427,7 +447,16 @@ class AgentRuns:
         total = 0.0
         revision = 1
         while (row := self._passports.store.passport_get(run_id, revision)) is not None:
-            grant = json.loads(row.body).get("allowed", {}).get("grant")
+            try:
+                grant = json.loads(row.body).get("allowed", {}).get("grant")
+            except (ValueError, AttributeError):
+                logger.exception("revision %d of run %s cannot be read", revision, run_id)
+                raise RequestError(
+                    500,
+                    "An earlier record of this run cannot be read, so what its tools cost is "
+                    "not known. Nothing was run.",
+                    code="run_record_unreadable",
+                ) from None
             if isinstance(grant, dict) and isinstance(grant.get("grant_id"), str):
                 total += self._state.ledger.spent(grant["grant_id"])
             revision += 1

@@ -9,6 +9,7 @@ from keelgate.telemetry import activate
 
 from agents import AgentGateway, agent_config, refund, say
 from sanvaya.cli import main
+from sanvaya.cli.expose import os_user
 from support import ENV, WriteConfig
 from terminal import at_a_terminal
 
@@ -93,6 +94,10 @@ def cli(gateway: AgentGateway, *args: str) -> int:
     return main([*args, *TEAM, "--config", str(gateway.tmp_path / "sanvaya.yaml")])
 
 
+def settled(gateway: AgentGateway) -> list[Any]:
+    return [r for r in gateway.chain.records("platform") if r.event_type == "agent.action.settled"]
+
+
 def reconciled(gateway: AgentGateway) -> list[Any]:
     return [r for r in gateway.chain.records("platform") if r.event_type == "loop.reconciled"]
 
@@ -119,6 +124,16 @@ def test_a_person_can_say_that_it_happened_and_the_run_goes_on(
     assert record.actor == "dana"
     assert record.payload["executed"] is True and record.payload["action_id"] == action_id
     assert record.payload["run_id"] == run_id
+    (ours,) = settled(gateway)
+    assert ours.actor == "dana"
+    assert ours.payload == {
+        "run_id": run_id,
+        "trace_id": ours.payload["trace_id"],
+        "action_id": action_id,
+        "tool": "issue_refund",
+        "executed": True,
+        "os_user": os_user(),
+    }
     # Nothing is run again. The run is resumed and finishes.
     done = gateway.resume(run_id).json()
     assert (done["status"], done["final_answer"]) == (
@@ -161,6 +176,38 @@ def test_nothing_is_settled_unless_every_question_is_answered(
     assert cli(gateway, "reconcile", "settle", run_id, action_id) == 1
     assert message in capsys.readouterr().err
     assert reconciled(gateway) == []
+
+
+def test_the_answer_is_read_back_before_the_action_id_is_asked(
+    unsettled: tuple[AgentGateway, str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    gateway, run_id, action_id = unsettled
+    at_a_terminal(monkeypatch, "dana", "no", action_id)
+    assert cli(gateway, "reconcile", "settle", run_id, action_id) == 0
+    assert "You said that the action did not happen. This cannot be undone." in (
+        capsys.readouterr().out
+    )
+
+
+def test_a_run_that_changed_meanwhile_is_not_settled(
+    unsettled: tuple[AgentGateway, str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from keelgate.loop import Loop, StaleCheckpointError  # noqa: PLC0415
+
+    gateway, run_id, action_id = unsettled
+
+    async def changed(*_args: Any, **_kwargs: Any) -> None:
+        raise StaleCheckpointError("the server saved the run first")
+
+    monkeypatch.setattr(Loop, "reconcile", changed)
+    at_a_terminal(monkeypatch, "dana", "yes", action_id)
+    assert cli(gateway, "reconcile", "settle", run_id, action_id) == 1
+    assert "the run changed meanwhile" in capsys.readouterr().err
+    assert settled(gateway) == []
 
 
 def test_it_cannot_be_done_without_a_terminal(
